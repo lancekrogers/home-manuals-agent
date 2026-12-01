@@ -1,4 +1,4 @@
-from hma.cli import choose_device, source_kind
+from hma.cli import choose_device, show_diagram, source_kind
 
 REQUEST = {
     "question": "Which device do you mean?",
@@ -37,3 +37,16 @@ def test_source_kind_inference(tmp_path):
     assert source_kind(str(tmp_path / "shots")) == "photo"
     assert source_kind("a.jpg,b.jpg") == "photo"
     assert source_kind("manuals/x/manual.pdf") == "pdf"
+
+
+def test_show_diagram_prints_and_opens_on_request(capsys):
+    opened = []
+    show_diagram(
+        "data/pages/x/p1.png",
+        open_it=True,
+        opener=lambda cmd, check: opened.append(cmd),
+    )
+    assert "diagram: data/pages/x/p1.png" in capsys.readouterr().out
+    assert opened == [["open", "data/pages/x/p1.png"]]
+    show_diagram(None, open_it=True, opener=lambda cmd, check: opened.append(cmd))
+    assert len(opened) == 1

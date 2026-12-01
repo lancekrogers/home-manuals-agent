@@ -48,8 +48,20 @@ def cmd_ask(args) -> int:
     print(final.get("answer", ""))
     for c in final.get("citations", []):
         print(f"  source: {c['origin']} (page {c['page_number']})")
+    show_diagram(final.get("diagram_image_path"), open_it=args.open)
     print(f"outcome: {final.get('outcome')}")
     return 0
+
+
+def show_diagram(path: str | None, *, open_it: bool, opener=None) -> None:
+    """Print the diagram page image the answer used; optionally open it (macOS `open`)."""
+    if not path:
+        return
+    print(f"  diagram: {path}")
+    if open_it:
+        import subprocess
+
+        (opener or subprocess.run)(["open", path], check=False)
 
 
 def choose_device(request: dict, read=input, interactive=None) -> str | None:
@@ -141,6 +153,9 @@ def main(argv: list[str] | None = None) -> int:
         "--device", default=None, help="registry device id (skips device matching)"
     )
     ask.add_argument("--trace", action="store_true", help="print each node's output")
+    ask.add_argument(
+        "--open", action="store_true", help="open the diagram image if one is used"
+    )
     ask.set_defaults(func=cmd_ask)
 
     add = sub.add_parser("add-source", help="extract and index a device manual")
