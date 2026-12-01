@@ -217,3 +217,21 @@ def steps(*nodes):
 )
 def test_trajectory(nodes, reference, score):
     assert trajectory(steps(*nodes), reference)["score"] == score
+
+
+def test_retrieval_relevance_skips_rows_without_relevant_text():
+    from evals.evaluators import retrieval_relevance
+
+    out = {"documents": ["specs table"]}
+    assert (
+        retrieval_relevance({"question": "watts?"}, out, {"outcome": "refused"})[
+            "score"
+        ]
+        is None
+    )
+    assert (
+        retrieval_relevance(
+            {"question": "x"}, {"documents": []}, {"outcome": "answered"}
+        )["score"]
+        == 0
+    )

@@ -259,12 +259,22 @@ def groundedness(inputs: dict, outputs: dict) -> dict:
     }
 
 
-def retrieval_relevance(inputs: dict, outputs: dict) -> dict:
-    """LLM-as-judge: is the retrieved text relevant to the question?"""
-    if not outputs.get("documents"):
+def retrieval_relevance(inputs: dict, outputs: dict, reference_outputs: dict) -> dict:
+    """LLM-as-judge: is the retrieved text relevant to the question?
+
+    Only rows the manuals can answer: for not-in-manual rows nothing relevant
+    exists, so "irrelevant" is the correct retrieval, not a failure.
+    """
+    if reference_outputs.get("outcome") != "answered":
         return {
             "key": "retrieval_relevance",
             "score": None,
+            "comment": "no relevant text exists",
+        }
+    if not outputs.get("documents"):
+        return {
+            "key": "retrieval_relevance",
+            "score": 0,
             "comment": "nothing retrieved",
         }
     result = _rag_judge("RAG_RETRIEVAL_RELEVANCE_PROMPT", "retrieval_relevance")(
