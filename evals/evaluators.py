@@ -208,7 +208,13 @@ def _correctness_judge():
 
 
 def correctness(inputs: dict, outputs: dict, reference_outputs: dict) -> dict:
-    """LLM-as-judge: is the answer right, compared with the reference answer?"""
+    """LLM-as-judge: is the answer right, compared with the reference answer?
+
+    Rows whose reference is a refusal are left to the `refusal` evaluator: the
+    judge marked a correct refusal "incomplete" (judge audit, 007_03_02).
+    """
+    if reference_outputs.get("outcome") == "refused":
+        return {"key": "correctness", "score": None, "comment": "scored by refusal"}
     result = _correctness_judge()(
         inputs={"question": inputs["question"]},
         outputs={"answer": outputs.get("answer", "")},
@@ -242,7 +248,18 @@ def _rag_judge(prompt_name: str, key: str):
 
 
 def groundedness(inputs: dict, outputs: dict) -> dict:
-    """LLM-as-judge: does the answer stay within the retrieved text?"""
+    """LLM-as-judge: does the answer stay within the retrieved text?
+
+    Diagram answers are read off the page image, which this judge can't see,
+    so it flags positions as unsupported (judge audit, 007_03_02). Those rows
+    are scored by `diagram` and `correctness` instead.
+    """
+    if outputs.get("diagram_image_path"):
+        return {
+            "key": "groundedness",
+            "score": None,
+            "comment": "answered from an image",
+        }
     if outputs.get("outcome") != "answered" or not outputs.get("documents"):
         return {
             "key": "groundedness",
@@ -265,6 +282,12 @@ def retrieval_relevance(inputs: dict, outputs: dict, reference_outputs: dict) ->
     Only rows the manuals can answer: for not-in-manual rows nothing relevant
     exists, so "irrelevant" is the correct retrieval, not a failure.
     """
+    if outputs.get("diagram_image_path"):  # the image, not the text, holds the answer
+        return {
+            "key": "retrieval_relevance",
+            "score": None,
+            "comment": "answered from an image",
+        }
     if reference_outputs.get("outcome") != "answered":
         return {
             "key": "retrieval_relevance",

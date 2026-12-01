@@ -235,3 +235,26 @@ def test_retrieval_relevance_skips_rows_without_relevant_text():
         )["score"]
         == 0
     )
+
+
+def test_judges_skip_rows_they_cannot_score():
+    from evals.evaluators import correctness, groundedness, retrieval_relevance
+
+    image_answer = {
+        "outcome": "answered",
+        "documents": ["x"],
+        "diagram_image_path": "p1.png",
+    }
+    assert groundedness({"question": "q"}, image_answer)["score"] is None
+    assert (
+        retrieval_relevance({"question": "q"}, image_answer, {"outcome": "answered"})[
+            "score"
+        ]
+        is None
+    )
+    assert (
+        correctness(
+            {"question": "q"}, {"answer": "no"}, {"outcome": "refused", "answer": "x"}
+        )["score"]
+        is None
+    )
