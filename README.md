@@ -18,7 +18,10 @@ offline until a key is added (see [Configuration](#configuration)).
 ```bash
 just setup                                   # uv sync; creates .env from .env.example
 just smoke                                   # one model call + embeddings
+# manuals/ and data/ are gitignored: fetch PDFs/photos per manuals/MANIFEST.md
+# (URL + sha256 for each), then ingest:
 just add-source govee-ceiling-light          # ingest every source in the registry for a device
+just add-source sonos-roam-2                 # the source the two questions below use
 just ask "The Roam won't pair with my phone" --trace   # asks which Roam, then answers
 just ask "Where is the USB-C port on the Roam 2?" --open   # answers from the diagram, opens it
 just studio                                  # LangGraph Studio (qa and ingest graphs)
