@@ -46,7 +46,10 @@ def test_answered_rows_cite_pages(row):
     if out["outcome"] == "answered":
         assert out["citations"], "answered rows need at least one citation"
         for cite in out["citations"]:
-            assert cite["origin"].endswith(f"#p{cite['page_number']}")
+            if (
+                ".pdf#" in cite["origin"]
+            ):  # web origins end in #slug, photos are file names
+                assert cite["origin"].endswith(f"#p{cite['page_number']}")
 
 
 @pytest.mark.parametrize("row", ROWS, ids=_ids(ROWS))

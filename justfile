@@ -32,6 +32,10 @@ add-source device *src:
 eval-thin prefix="thin":
     uv run python -m evals.run --split thin --prefix {{prefix}}
 
+# Extraction quality per source (offline: vision cache and web snapshots)
+eval-extraction:
+    uv run python -m evals.extraction_quality
+
 # Pytest evals with @pytest.mark.langsmith (real models)
 eval-pytest:
     uv run pytest evals -q

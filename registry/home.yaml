@@ -1,52 +1,92 @@
 # Device registry. Contract: festival 002_PLAN/plan/contracts.md (D008).
-# The registry lists devices whose manuals the agent knows, not every device in the home.
 devices:
-  - id: govee-ceiling-light
-    name: Govee ceiling light
-    type: light
-    manufacturer: Govee
-    model: H60A1  # assumed from "govee bluetooth hardwired lights"; Lance to confirm (D007)
-    aliases: [ceiling light, govee light, govee, light]
-    room: null
-    sources:
-      - type: pdf
-        location: manuals/govee-ceiling-light/H60A1.pdf
-        added: '2026-12-01'
-        pages: '3-7'
-  - id: sonos-roam-2
-    name: Sonos Roam 2
-    type: portable speaker
-    manufacturer: Sonos
-    model: S54  # from the speaker's device_description.xml (D008)
-    aliases: [roam 2, roam two, roam, speaker, portable speaker]
-    room: null  # portable
-    sources:
-      - type: pdf
-        location: manuals/sonos-roam-2/roam2.pdf
-        added: '2026-12-01'
-        pages: '1'
-        vision: true  # text layer drops the setup steps (D008)
-  - id: sonos-roam
-    name: Sonos Roam
-    type: portable speaker
-    manufacturer: Sonos
-    model: S27
-    aliases: [roam, speaker, portable speaker]
-    room: null
-    sources: []  # web guide added in 005_02
-  - id: hue-bridge
-    name: Philips Hue Bridge
-    type: lighting hub
-    manufacturer: Philips Hue (Signify)
-    model: BSB002  # confirmed from the bridge's /api/0/config (D007)
-    aliases: [hue, hue bridge, philips hue, bridge, hue lights]
-    room: null
-    sources: []  # support web page added in 005_02
-  - id: symfonisk-table-lamp
-    name: SYMFONISK table lamp
-    type: speaker lamp
-    manufacturer: IKEA / Sonos
-    model: S30
-    aliases: [symfonisk, table lamp, lamp, light, lamp speaker]
-    room: Main Bedroom  # stereo pair, from Sonos room name
-    sources: []  # no manual registered: questions about it are refused
+- id: govee-ceiling-light
+  name: Govee ceiling light
+  type: light
+  manufacturer: Govee
+  model: H60A1
+  aliases:
+  - ceiling light
+  - govee light
+  - govee
+  - light
+  room: null
+  notes: Model H60A1 assumed from 'govee bluetooth hardwired lights' (no LAN reply); Lance to confirm
+    (D007). Room unknown.
+  sources:
+  - type: pdf
+    location: manuals/govee-ceiling-light/H60A1.pdf
+    added: '2026-12-01'
+    pages: 3-7
+- id: sonos-roam-2
+  name: Sonos Roam 2
+  type: portable speaker
+  manufacturer: Sonos
+  model: S54
+  aliases:
+  - roam 2
+  - roam two
+  - roam
+  - speaker
+  - portable speaker
+  room: null
+  notes: 'Model S54 from the speaker''s device_description.xml (D008). Portable. PDF text layer drops
+    setup steps, so vision: true.'
+  sources:
+  - type: pdf
+    location: manuals/sonos-roam-2/roam2.pdf
+    added: '2026-12-01'
+    pages: '1'
+    vision: true
+- id: sonos-roam
+  name: Sonos Roam
+  type: portable speaker
+  manufacturer: Sonos
+  model: S27
+  aliases:
+  - roam
+  - speaker
+  - portable speaker
+  room: null
+  notes: Model S27 from device_description.xml (D008). Photo source is a stand-in rendered from sonos.com/pdfs/quickstart/roam.pdf
+    page 1; real photos need Lance (D007).
+  sources:
+  - type: web
+    location: https://www.sonos.com/en-us/guides/roam
+    added: '2026-12-01'
+  - type: photo
+    location: manuals/sonos-roam/photos
+    added: '2026-12-01'
+- id: hue-bridge
+  name: Philips Hue Bridge
+  type: lighting hub
+  manufacturer: Philips Hue (Signify)
+  model: BSB002
+  aliases:
+  - hue
+  - hue bridge
+  - philips hue
+  - bridge
+  - hue lights
+  room: null
+  notes: Model BSB002 confirmed from the bridge's /api/0/config (D007). Bulbs behind it unknown (needs
+    a bridge app key).
+  sources:
+  - type: web
+    location: https://www.philips-hue.com/en-us/support/article/why-isnt-the-third-light-on-my-bridge-on/000005
+    added: '2026-12-01'
+- id: symfonisk-table-lamp
+  name: SYMFONISK table lamp
+  type: speaker lamp
+  manufacturer: IKEA / Sonos
+  model: S30
+  aliases:
+  - symfonisk
+  - table lamp
+  - lamp
+  - light
+  - lamp speaker
+  room: Main Bedroom
+  notes: 'Model S30, stereo pair in the Main Bedroom, from Sonos device descriptions (D008). No manual
+    registered: questions are refused.'
+  sources: []

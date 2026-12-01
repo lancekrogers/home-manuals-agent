@@ -55,5 +55,6 @@ PASS = GradeOut(answers_question=True, reason="states it")
 FAIL = GradeOut(answers_question=False, reason="excerpts do not mention battery")
 
 
-def answer(text="ok", pages=(6,)):
-    return AnswerOut(answer=text, cited_pages=list(pages))
+def answer(text="ok", cited=(1,)):
+    """cited = excerpt numbers as the model sees them ([1] is the first retrieved page)."""
+    return AnswerOut(answer=text, cited_excerpts=list(cited))

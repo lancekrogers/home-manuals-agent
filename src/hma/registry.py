@@ -35,6 +35,9 @@ class Device:
     model: str
     aliases: list[str] = field(default_factory=list)
     room: str | None = None
+    notes: str | None = (
+        None  # provenance, e.g. "model assumed; Lance to confirm (D007)"
+    )
     sources: list[Source] = field(default_factory=list)
 
     def terms(self) -> list[str]:

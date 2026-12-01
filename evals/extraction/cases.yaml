@@ -1,0 +1,133 @@
+# Extraction ground truth (005_01). Written by the agent from the rendered page
+# images (PDF, photo) or the raw page HTML (web), not from any extractor's
+# output, so it is independent of the vision model being scored (D007:
+# agent-checked, not Lance-checked). One printed line or table row per entry.
+cases:
+  - id: govee-p5
+    device: govee-ceiling-light
+    type: pdf
+    location: manuals/govee-ceiling-light/H60A1.pdf
+    page: 5
+    lines:
+      - Installing Your Device
+      - Assemble this ceiling light by following the Quick Start Guide.
+      - Pairing Your Device with Govee Home App
+      - A Wi-Fi router supporting the 2.4GHz and 802.11b/g/n bands. 5GHz is not supported.
+      - Download Govee Home App from the App Store (iOS) or Google Play (Android). Log in with your account. New users need to create an account.
+      - Turn on the Bluetooth on your smartphone.
+      - Open the app, tap the "+" icon in the top right corner and search for "H60A1."
+      - Tap the device icon and follow the on-screen instructions to complete pairing.
+      - Model H60A1
+      - Input AC 100-240V
+      - Main Light Displaying Technology RGBWW
+      - Lumens 2400lm
+      - Back Light Displaying Technology RGBIC (Not compatible with WW of the main light)
+  - id: govee-p6
+    device: govee-ceiling-light
+    type: pdf
+    location: manuals/govee-ceiling-light/H60A1.pdf
+    page: 6
+    lines:
+      - Color Temperature 2200K-6500K
+      - Control Methods Govee Home, Voice Control
+      - Working Temperature -10°C - 40°C / 14°F - 104°F
+      - Controlling the Light with Your Voice
+      - Open the app, then tap the device icon to enter the details page.
+      - Tap the settings icon in the top right corner.
+      - Select "User Guide" and follow the on-screen instructions to control the device using your voice.
+      - Cannot connect to Govee Home App.
+      - Check if the light has been powered on.
+      - Check if your smartphone's Bluetooth has been turned on or try connecting the light to another smartphone.
+      - Ensure that your smartphone is near the light when connecting for the first time.
+      - If the problem persists, go to the "Device" page to delete the device and follow the previous instructions to reconnect.
+      - Cannot connect to Wi-Fi.
+      - Do not skip connecting to Wi-Fi during the pairing process.
+      - Ensure that your Wi-Fi router is 2.4GHz capable (5GHz is not supported).
+      - Ensure that you entered the correct Wi-Fi password during the Wi-Fi connection process.
+      - Shorten the distance between the device and the Wi-Fi router to less than 50ft, then try reconnecting.
+      - Use another smartphone to pair with the device to check if your Wi-Fi network is working.
+  - id: govee-p7
+    device: govee-ceiling-light
+    type: pdf
+    location: manuals/govee-ceiling-light/H60A1.pdf
+    page: 7
+    lines:
+      - Cannot pair or connect with Alexa or Google Assistant.
+      - Ensure that the Wi-Fi connection is stable.
+      - Go to the app's "Settings" page and follow the instructions under "User Guide" to pair the device again.
+      - The light does not display the selected color fully or some LED beads do not light up.
+      - Please contact the Govee support team for a rapid product replacement.
+      - "Warranty: 12-Month Limited Warranty"
+      - "Support: Lifetime Technical Support"
+      - "Email: support@govee.com"
+  - id: roam2-p1
+    device: sonos-roam-2
+    type: pdf
+    location: manuals/sonos-roam-2/roam2.pdf
+    page: 1
+    vision: true
+    lines:
+      - Press the power button
+      - When Sonos Roam 2 is ready to set up, the light will turn green and a welcome sound will play.
+      - Connect your device
+      - To enter pairing mode
+      - Press and hold the Bluetooth button until the light turns blue. Then, connect to Roam 2 from your device settings.
+      - Use the app to customize settings and access exclusive features.
+      - Press to power on / sleep / wake
+      - Press & hold to power off
+      - Press & hold to pair
+      - Press to reconnect
+      - Press for voice control and microphone-related features
+      - Double press / Triple press
+      - Press & hold to group Sonos products; continue holding to swap audio between them
+      - Flashing white
+      - Starting up
+      - Flashing green
+      - Ready to set up
+      - Flashing blue
+      - Bluetooth pairing
+      - Solid blue
+      - Bluetooth connected
+  - id: roam-photo-p1
+    device: sonos-roam
+    type: photo
+    location: manuals/sonos-roam/photos
+    page: 1
+    lines:
+      - Press the power button
+      - To charge, connect the included cable to a USB charger
+      - Download the Sonos app for setup
+      - Already have Sonos?
+      - Open the Sonos app and tap Settings > System > Add Product
+      - Press and hold the power button until you hear the pairing tone
+      - Play / Pause
+      - Single press
+      - Next track
+      - Double press
+      - Previous track
+      - Triple press
+      - Press & hold to group Sonos products; continue holding to swap audio between them
+      - Press for voice assistants and microphone-related features
+  - id: roam-web
+    device: sonos-roam
+    type: web
+    location: https://www.sonos.com/en-us/guides/roam
+    lines:
+      - Enjoy up to 10 hours of continuous playback on a single charge.
+      - Blinking orange indicates low battery.
+      - Solid orange when it starts charging.
+      - if the product gets too hot, the status light flashes orange and the product chirps 3 times.
+      - Move the product to a cooler location, away from direct sunlight.
+      - Double press for next track.
+      - Triple press for previous track.
+      - Sonos Roam and Sonos Roam SL meet IP67 water resistance levels.
+  - id: hue-web
+    device: hue-bridge
+    type: web
+    location: https://www.philips-hue.com/en-us/support/article/why-isnt-the-third-light-on-my-bridge-on/000005
+    lines:
+      - "Left light: Bridge is connected to power"
+      - "Middle light: Bridge is connected to the network (through a router or modem)"
+      - "Right light: Bridge is connected to the Hue internet services"
+      - "Round light around button: Bridge is producing a Zigbee signal"
+      - The third light on the Bridge will not turn on if the Bridge is not running the latest software version.

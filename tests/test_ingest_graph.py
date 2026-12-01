@@ -50,14 +50,16 @@ def add(graph, **state):
 
 def test_adds_pdf_and_records_source_once(setup):
     graph, index, registry, pdf = setup
-    first = add(graph, device_id="sonos-roam", location=str(pdf))
+    first = add(graph, device_id="symfonisk-table-lamp", location=str(pdf))
     assert first["error"] is None
     assert first["result"]["pages"] == 2 and first["result"]["new_source"] is True
-    second = add(graph, device_id="sonos-roam", location=str(pdf))
+    second = add(graph, device_id="symfonisk-table-lamp", location=str(pdf))
     assert second["result"]["replaced"] == first["result"]["chunks"]
     assert second["result"]["new_source"] is False
     assert index.count() == first["result"]["chunks"]
-    sources = load_registry(registry, check_files=False).get("sonos-roam").sources
+    sources = (
+        load_registry(registry, check_files=False).get("symfonisk-table-lamp").sources
+    )
     assert [s.location for s in sources] == [str(pdf)]
 
 
@@ -66,20 +68,28 @@ def test_adds_pdf_and_records_source_once(setup):
     [
         ({"device_id": "thermostat"}, "unknown device 'thermostat'"),
         (
-            {"device_id": "sonos-roam", "location": "nope.pdf"},
+            {"device_id": "symfonisk-table-lamp", "location": "nope.pdf"},
             "file not found: nope.pdf",
         ),
         (
-            {"device_id": "sonos-roam", "source_type": "fax", "location": "x"},
+            {
+                "device_id": "symfonisk-table-lamp",
+                "source_type": "fax",
+                "location": "x",
+            },
             "unsupported source type",
         ),
         (
-            {"device_id": "sonos-roam", "source_type": "web", "location": "x.pdf"},
+            {
+                "device_id": "symfonisk-table-lamp",
+                "source_type": "web",
+                "location": "x.pdf",
+            },
             "not a web URL",
         ),
         (
             {
-                "device_id": "sonos-roam",
+                "device_id": "symfonisk-table-lamp",
                 "source_type": "photo",
                 "location": "no/such/dir",
             },
@@ -98,7 +108,7 @@ def test_non_pdf_file_reports_error(setup, tmp_path):
     graph, index, _, _ = setup
     bad = tmp_path / "notes.pdf"
     bad.write_text("not a pdf")
-    out = add(graph, device_id="sonos-roam", location=str(bad))
+    out = add(graph, device_id="symfonisk-table-lamp", location=str(bad))
     assert "not a PDF" in out["error"] and index.count() == 0
 
 
@@ -108,7 +118,7 @@ def test_web_and_photo_routes_index_and_register(setup, tmp_path):
     graph, _, registry, _ = setup
     web = add(
         graph,
-        device_id="sonos-roam",
+        device_id="symfonisk-table-lamp",
         source_type="web",
         location="https://example.com/roam",
     )
@@ -116,10 +126,17 @@ def test_web_and_photo_routes_index_and_register(setup, tmp_path):
     shots = tmp_path / "shots"
     shots.mkdir()
     Image.new("RGB", (30, 30), "white").save(shots / "IMG_1.jpg")
-    photo = add(graph, device_id="sonos-roam", source_type="photo", location=str(shots))
+    photo = add(
+        graph,
+        device_id="symfonisk-table-lamp",
+        source_type="photo",
+        location=str(shots),
+    )
     assert photo["error"] is None and photo["result"]["pages"] == 1
     kinds = [
         s.type
-        for s in load_registry(registry, check_files=False).get("sonos-roam").sources
+        for s in load_registry(registry, check_files=False)
+        .get("symfonisk-table-lamp")
+        .sources
     ]
     assert kinds == ["web", "photo"]

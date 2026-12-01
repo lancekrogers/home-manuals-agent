@@ -137,6 +137,17 @@ def test_device_without_manual_refuses_without_calling_models():
 
 
 def test_citations_to_pages_not_retrieved_are_dropped():
-    graph, _ = make(answer_llm=Scripted(answer(pages=(6, 99))))
+    graph, _ = make(answer_llm=Scripted(answer(cited=(1, 99))))
     out = graph.invoke({"question": "Govee ceiling light?"}, config())
     assert [c["page_number"] for c in out["citations"]] == [6]
+
+
+def test_same_page_number_in_two_sources_is_cited_separately():
+    docs = [doc(1, "web text", source="web"), doc(1, "photo text", source="photo")]
+    index = FakeIndex({"roam-2": docs})
+    answer_llm = Scripted(answer(cited=(2,)))
+    graph, _ = make(index=index, answer_llm=answer_llm)
+    out = graph.invoke({"question": "Roam 2 setup?"}, config())
+    assert [c["source_id"] for c in out["citations"]] == ["photo"]
+    system = answer_llm.prompts[0][0][1]
+    assert "[1] (m.pdf#p1) web text" in system and "[2] (m.pdf#p1) photo text" in system

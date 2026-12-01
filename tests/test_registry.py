@@ -72,9 +72,15 @@ def test_unknown_device_lists_known_ids():
 def test_add_source_and_save_round_trip(tmp_path):
     reg = Registry(list(load_registry(check_files=False)), tmp_path / "out.yaml")
     src = Source(type="web", location="https://example.com/guide", added="2026-12-02")
-    assert reg.add_source("sonos-roam", src) is True
-    assert reg.add_source("sonos-roam", src) is False
+    assert reg.add_source("symfonisk-table-lamp", src) is True
+    assert reg.add_source("symfonisk-table-lamp", src) is False
     reg.save()
     again = load_registry(tmp_path / "out.yaml", check_files=False)
-    assert again.get("sonos-roam").sources[0].location == "https://example.com/guide"
+    assert (
+        again.get("symfonisk-table-lamp").sources[0].location
+        == "https://example.com/guide"
+    )
     assert again.get("sonos-roam-2").sources[0].vision is True
+    assert (
+        "Lance to confirm" in again.get("govee-ceiling-light").notes
+    )  # provenance survives saves

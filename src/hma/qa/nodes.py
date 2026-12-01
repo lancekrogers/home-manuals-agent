@@ -16,11 +16,12 @@ from hma.qa.state import Citation, QAState
 MAX_RETRIES = 2
 
 ANSWER_SYSTEM = """You answer questions about one smart-home device: {device}.
-Use only the manual excerpts below. Each excerpt starts with its page label, like [p6].
+Use only the manual excerpts below. Each excerpt starts with its number and
+where it comes from, like [2] (H60A1.pdf#p6).
 - Answer briefly and practically, in the order the manual gives the steps.
-- In cited_pages, list the page numbers of every excerpt you used.
+- In cited_excerpts, list the numbers of every excerpt you used.
 - If the excerpts do not contain the answer, say the manual does not cover it
-  and leave cited_pages empty. Do not use outside knowledge.
+  and leave cited_excerpts empty. Do not use outside knowledge.
 
 Manual excerpts:
 {context}"""
@@ -28,27 +29,47 @@ Manual excerpts:
 
 class AnswerOut(BaseModel):
     answer: str = Field(description="The answer for the user")
-    cited_pages: list[int] = Field(description="Page numbers of the excerpts used")
-
-
-def format_context(documents) -> str:
-    return "\n\n".join(
-        f"[p{d.metadata['page_number']}] {d.page_content}" for d in documents
+    cited_excerpts: list[int] = Field(
+        description="Numbers of the excerpts used, e.g. [1, 3]"
     )
 
 
-def citations_for(pages: list[int], documents) -> list[Citation]:
-    """Keep only cited pages that were actually retrieved, in retrieval order."""
-    seen, out = set(), []
+def excerpt_numbers(documents) -> dict[tuple[str, int], int]:
+    """Number each distinct (source, page) in retrieval order, starting at 1.
+
+    A device can have several sources whose pages share numbers (a web page and
+    a photo are both "page 1"), so citations are keyed by source and page.
+    """
+    numbers: dict[tuple[str, int], int] = {}
     for d in documents:
-        page = d.metadata["page_number"]
-        if page in pages and page not in seen:
-            seen.add(page)
+        key = (d.metadata["source_id"], d.metadata["page_number"])
+        numbers.setdefault(key, len(numbers) + 1)
+    return numbers
+
+
+def format_context(documents) -> str:
+    numbers = excerpt_numbers(documents)
+    return "\n\n".join(
+        f"[{numbers[(d.metadata['source_id'], d.metadata['page_number'])]}] "
+        f"({d.metadata['origin']}) {d.page_content}"
+        for d in documents
+    )
+
+
+def citations_for(cited: list[int], documents) -> list[Citation]:
+    """Map cited excerpt numbers back to sources; numbers not shown are dropped."""
+    numbers = excerpt_numbers(documents)
+    out = []
+    for d in documents:
+        key = (d.metadata["source_id"], d.metadata["page_number"])
+        if numbers[key] in cited and key not in {
+            (c["source_id"], c["page_number"]) for c in out
+        }:
             out.append(
                 Citation(
                     source_id=d.metadata["source_id"],
                     origin=d.metadata["origin"],
-                    page_number=page,
+                    page_number=d.metadata["page_number"],
                 )
             )
     return out
@@ -76,7 +97,7 @@ def make_answer(answer_llm, device_names: dict[str, str]):
         )
         return {
             "answer": out.answer,
-            "citations": citations_for(out.cited_pages, docs),
+            "citations": citations_for(out.cited_excerpts, docs),
             "outcome": "answered",
         }
 

@@ -18,7 +18,7 @@ class FakeIndex:
 
 class FakeLLM:
     def invoke(self, messages):
-        return AnswerOut(answer="Use 2.4GHz", cited_pages=[6])
+        return AnswerOut(answer="Use 2.4GHz", cited_excerpts=[1])
 
 
 def test_target_output_matches_contract():
