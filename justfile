@@ -1,0 +1,35 @@
+# List recipes
+default:
+    @just --list
+
+# Install dependencies into .venv
+setup:
+    uv sync
+
+# Run unit tests and pytest-based evals
+test:
+    uv run pytest -q
+
+# Send one traced model call to LangSmith
+smoke:
+    uv run python -m hma.config
+
+# Ask the agent a question
+ask q:
+    uv run python -m hma.cli ask "{{q}}"
+
+# Add a manual source (PDF path, URL, or photo files) to a device
+add-source device src:
+    uv run python -m hma.cli add-source "{{device}}" "{{src}}"
+
+# Baseline experiment on the thin-slice split
+eval-thin:
+    uv run python -m evals.run --split thin
+
+# Full experiment
+eval:
+    uv run python -m evals.run --split full
+
+# Open LangGraph Studio
+studio:
+    uv run langgraph dev

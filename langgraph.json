@@ -1,0 +1,8 @@
+{
+  "dependencies": ["."],
+  "graphs": {
+    "qa": "./src/hma/qa/graph.py:graph",
+    "ingest": "./src/hma/ingest/graph.py:graph"
+  },
+  "env": ".env"
+}
