@@ -54,3 +54,26 @@ def test_must_include_terms_are_in_the_reference(row):
     answer = row["outputs"]["answer"].lower()
     for term in row["outputs"].get("must_include", []):
         assert term.lower() in answer, f"{term!r} missing from reference answer"
+
+
+@pytest.mark.parametrize("row", ROWS, ids=_ids(ROWS))
+def test_clarify_rows_list_candidates_and_others_name_a_device(row):
+    out = row["outputs"]
+    if out["outcome"] == "clarify":
+        assert len(out["candidates"]) >= 2 and out["device_id"] is None
+    elif out["outcome"] == "not_in_home":
+        assert out["device_id"] is None
+    else:
+        assert out["device_id"]
+
+
+def test_reference_devices_exist_in_registry():
+    from hma.registry import load_registry
+
+    known = {
+        d.id for d in load_registry(ROOT / "registry" / "home.yaml", check_files=False)
+    }
+    for row in ROWS:
+        out = row["outputs"]
+        for device in [out["device_id"], *out.get("candidates", [])]:
+            assert device is None or device in known, device

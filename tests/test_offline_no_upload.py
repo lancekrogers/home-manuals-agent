@@ -15,6 +15,7 @@ import evals.run as runner
 from evals import target
 from hma.qa.graph import build_graph
 from hma.qa.nodes import AnswerOut
+from tests.fakes import PASS, Scripted, registry
 
 
 class FakeIndex:
@@ -30,7 +31,7 @@ class FakeLLM:
 
 ROWS = [
     {
-        "inputs": {"question": "Wi-Fi?", "device_id": "light"},
+        "inputs": {"question": "Wi-Fi?", "device_id": "light-a"},
         "outputs": {"answer": "2.4GHz", "must_include": ["2.4"]},
         "metadata": {"category": "troubleshooting", "split": "thin"},
     }
@@ -41,7 +42,13 @@ def _evaluate_offline(offline: bool):
     from langchain_core.tracers.langchain import wait_for_all_tracers
     from langsmith import evaluate
 
-    graph = build_graph(FakeIndex(), FakeLLM(), {})
+    graph = build_graph(
+        FakeIndex(),
+        FakeLLM(),
+        registry(),
+        grader_llm=Scripted(PASS),
+        rewrite_llm=Scripted("q"),
+    )
     target._offline = lambda: offline
     results = evaluate(
         partial(target.run_qa, graph=graph),

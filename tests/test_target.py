@@ -3,6 +3,7 @@ from langchain_core.documents import Document
 from evals.target import run_qa
 from hma.qa.graph import build_graph
 from hma.qa.nodes import AnswerOut
+from tests.fakes import PASS, Scripted, registry
 
 
 class FakeIndex:
@@ -21,8 +22,14 @@ class FakeLLM:
 
 
 def test_target_output_matches_contract():
-    graph = build_graph(FakeIndex(), FakeLLM(), {})
-    out = run_qa({"question": "Wi-Fi?", "device_id": "light"}, graph=graph)
+    graph = build_graph(
+        FakeIndex(),
+        FakeLLM(),
+        registry(),
+        grader_llm=Scripted(PASS),
+        rewrite_llm=Scripted("q"),
+    )
+    out = run_qa({"question": "Wi-Fi?", "device_id": "light-a"}, graph=graph)
     assert set(out) == {
         "answer",
         "device_id",
@@ -30,16 +37,28 @@ def test_target_output_matches_contract():
         "citations",
         "documents",
         "diagram_image_path",
+        "candidates",
         "node_updates",
     }
     assert out["documents"] == ["Use 2.4GHz"] and out["outcome"] == "answered"
-    assert [u["node"] for u in out["node_updates"]] == ["retrieve", "answer"]
-    assert out["node_updates"][0]["documents"] == ["m.pdf#p6"]
+    assert [u["node"] for u in out["node_updates"]] == [
+        "resolve_device",
+        "retrieve",
+        "grade",
+        "answer",
+    ]
+    assert out["node_updates"][1]["documents"] == ["m.pdf#p6"]
 
 
 def test_each_call_starts_fresh():
-    graph = build_graph(FakeIndex(), FakeLLM(), {})
-    first = run_qa({"question": "a", "device_id": "light"}, graph=graph)
-    second = run_qa({"question": "b", "device_id": "light"}, graph=graph)
+    graph = build_graph(
+        FakeIndex(),
+        FakeLLM(),
+        registry(),
+        grader_llm=Scripted(PASS),
+        rewrite_llm=Scripted("q"),
+    )
+    first = run_qa({"question": "a", "device_id": "light-a"}, graph=graph)
+    second = run_qa({"question": "b", "device_id": "light-a"}, graph=graph)
     assert first["documents"] == second["documents"] == ["Use 2.4GHz"]
-    assert len(second["node_updates"]) == 2
+    assert len(second["node_updates"]) == len(first["node_updates"]) == 4

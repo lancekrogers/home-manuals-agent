@@ -31,12 +31,20 @@ def device_names() -> dict[str, str]:
 
 
 def qa_graph(checkpointer=None):
+    from hma.config import _chat
     from hma.qa.graph import build_graph
-    from hma.qa.nodes import AnswerOut
+    from hma.qa.nodes import AnswerOut, GradeOut, resolver_schema
 
     s = settings()
+    reg = registry()
     return build_graph(
-        index(), structured(s.chat_model, AnswerOut), device_names(), checkpointer
+        index(),
+        structured(s.chat_model, AnswerOut),
+        reg,
+        grader_llm=structured(s.judge_model, GradeOut),
+        rewrite_llm=_chat(s.chat_model),
+        resolver_llm=structured(s.chat_model, resolver_schema([d.id for d in reg])),
+        checkpointer=checkpointer,
     )
 
 

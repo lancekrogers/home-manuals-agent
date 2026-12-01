@@ -6,9 +6,14 @@ fakes and the graph module stays free of global state.
 
 from __future__ import annotations
 
-from pydantic import BaseModel, Field
+from typing import Literal
+
+from langgraph.types import interrupt
+from pydantic import BaseModel, Field, create_model
 
 from hma.qa.state import Citation, QAState
+
+MAX_RETRIES = 2
 
 ANSWER_SYSTEM = """You answer questions about one smart-home device: {device}.
 Use only the manual excerpts below. Each excerpt starts with its page label, like [p6].
@@ -76,3 +81,187 @@ def make_answer(answer_llm, device_names: dict[str, str]):
         }
 
     return answer
+
+
+# --- device resolution (004_02) ---------------------------------------------
+
+
+def resolver_schema(device_ids: list[str]):
+    """Structured output whose ids are limited to the registry (or empty)."""
+    DeviceId = Literal[tuple(device_ids)]
+    return create_model(
+        "ResolveOut",
+        device_ids=(
+            list[DeviceId],
+            Field(description="Registry ids the question is about; [] if none"),
+        ),
+    )
+
+
+RESOLVE_PROMPT = """Which of these registered smart-home devices is the question about?
+Return every device id that could be meant, or [] if none of them fits.
+Devices:
+{devices}"""
+
+
+def make_resolve_device(registry, resolver_llm=None):
+    """Registry match first; the LLM (bound to resolver_schema) only when no
+    name matched, e.g. "the thing on the kitchen ceiling"."""
+
+    def resolve_device(state: QAState) -> dict:
+        if state.get("device_id"):
+            return {}
+        matches = [d.id for d in registry.match(state["question"])]
+        if not matches and resolver_llm is not None:
+            listing = "\n".join(f"- {d.id}: {d.name} ({d.type})" for d in registry)
+            out = resolver_llm.invoke(
+                [
+                    ("system", RESOLVE_PROMPT.format(devices=listing)),
+                    ("human", state["question"]),
+                ]
+            )
+            matches = list(dict.fromkeys(out.device_ids))
+        if len(matches) == 1:
+            return {"device_id": matches[0], "candidates": []}
+        return {"device_id": None, "candidates": matches}
+
+    return resolve_device
+
+
+def route_after_resolve(state: QAState) -> str:
+    if state.get("device_id"):
+        return "retrieve"
+    return "clarify" if state.get("candidates") else "not_in_home"
+
+
+def make_clarify(device_names: dict[str, str]):
+    def clarify(state: QAState) -> dict:
+        candidates = state["candidates"]
+        prompt = "Which device do you mean?"
+        while True:
+            choice = interrupt(
+                {
+                    "question": prompt,
+                    "candidates": candidates,
+                    "names": {c: device_names.get(c, c) for c in candidates},
+                }
+            )
+            if choice in candidates:
+                return {"device_id": choice, "candidates": []}
+            prompt = f"{choice!r} is not one of the options. Which device do you mean?"
+
+    return clarify
+
+
+def make_not_in_home(registry):
+    def not_in_home(state: QAState) -> dict:
+        kinds = ", ".join(registry.types())
+        return {
+            "answer": (
+                f"I couldn't find a registered device for that question "
+                f'("{state["question"]}"). This home has manuals for: {kinds}.'
+            ),
+            "citations": [],
+            "outcome": "not_in_home",
+        }
+
+    return not_in_home
+
+
+# --- grading, retry and refusal (004_03) ------------------------------------
+
+
+class GradeOut(BaseModel):
+    answers_question: bool = Field(
+        description="True only if the excerpts contain the information needed to answer"
+    )
+    reason: str = Field(description="What is missing, or why the excerpts answer it")
+
+
+GRADE_PROMPT = """You check whether manual excerpts can answer a question about {device}.
+Answer true only if the excerpts state what is needed. Topic overlap is not enough.
+
+Question: {question}
+
+Excerpts:
+{context}"""
+
+
+def make_grade(grader_llm, device_names: dict[str, str]):
+    def grade(state: QAState) -> dict:
+        docs = state.get("documents") or []
+        if not docs:
+            return {
+                "grade": {
+                    "answers_question": False,
+                    "reason": "no manual text for this device",
+                }
+            }
+        out: GradeOut = grader_llm.invoke(
+            GRADE_PROMPT.format(
+                device=device_names.get(state["device_id"], state["device_id"]),
+                question=state["question"],
+                context=format_context(docs),
+            )
+        )
+        return {"grade": out.model_dump()}
+
+    return grade
+
+
+def route_after_grade(state: QAState) -> str:
+    if state["grade"]["answers_question"]:
+        return "answer"
+    if not state.get("documents") or state.get("retries", 0) >= MAX_RETRIES:
+        return "refuse"
+    return "rewrite"
+
+
+REWRITE_PROMPT = """Rewrite this question as a short search query for a product manual.
+The last search missed because: {reason}
+Use the words a manual would use (e.g. "status light", "pairing mode", "reset").
+Reply with the query only.
+
+Question: {question}
+Previous query: {query}"""
+
+
+def make_rewrite(chat_llm):
+    def rewrite(state: QAState) -> dict:
+        reply = chat_llm.invoke(
+            REWRITE_PROMPT.format(
+                reason=state["grade"]["reason"],
+                question=state["question"],
+                query=state.get("query") or state["question"],
+            )
+        )
+        tried = [
+            *state.get("queries_tried", []),
+            state.get("query") or state["question"],
+        ]
+        return {
+            "query": reply.content.strip(),
+            "retries": state.get("retries", 0) + 1,
+            "queries_tried": tried,
+        }
+
+    return rewrite
+
+
+def make_refuse(device_names: dict[str, str]):
+    def refuse(state: QAState) -> dict:
+        device = device_names.get(state["device_id"], state["device_id"])
+        searched = [
+            *state.get("queries_tried", []),
+            state.get("query") or state["question"],
+        ]
+        if not state.get("documents"):
+            text = f"I don't have a manual for the {device}, so I can't answer that from its documentation."
+        else:
+            text = (
+                f"The {device} manual I have doesn't cover that. "
+                f"I searched for: {'; '.join(dict.fromkeys(searched))}."
+            )
+        return {"answer": text, "citations": [], "outcome": "refused"}
+
+    return refuse

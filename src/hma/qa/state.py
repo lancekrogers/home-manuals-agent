@@ -21,7 +21,9 @@ class QAState(TypedDict, total=False):
     candidates: list[str]  # resolve (004)
     documents: list[Document]  # retrieve
     query: str  # rewrite (004); starts as the question
-    retries: int  # grade (004)
+    retries: int  # rewrite increments (max 2, 004)
+    queries_tried: list[str]  # rewrite
+    grade: dict  # grade: {answers_question, reason}
     answer: str
     citations: list[Citation]
     diagram_image_path: str | None  # diagram (006)

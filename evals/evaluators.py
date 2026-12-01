@@ -31,6 +31,48 @@ def must_include(outputs: dict, reference_outputs: dict) -> dict:
     }
 
 
+def device_resolution(outputs: dict, reference_outputs: dict) -> dict:
+    """Right device for answered and refused rows; asked (with the right
+    candidates) for ambiguous rows; reported not-in-home when nothing matches."""
+    expected = reference_outputs["outcome"]
+    got = outputs.get("outcome")
+    if expected == "clarify":
+        ok = got == "clarify" and set(outputs.get("candidates") or []) == set(
+            reference_outputs["candidates"]
+        )
+    elif expected == "not_in_home":
+        ok = got == "not_in_home"
+    else:
+        ok = outputs.get("device_id") == reference_outputs["device_id"]
+    return {
+        "key": "device_resolution",
+        "score": int(ok),
+        "comment": f"expected {expected}/{reference_outputs.get('device_id')}, "
+        f"got {got}/{outputs.get('device_id')} {outputs.get('candidates') or ''}",
+    }
+
+
+def refusal(outputs: dict, reference_outputs: dict) -> dict:
+    """Refused exactly when the reference expects a refusal. Rows whose expected
+    outcome is clarify or not_in_home are scored by device_resolution instead."""
+    expected = reference_outputs["outcome"]
+    if expected in ("clarify", "not_in_home"):
+        return {
+            "key": "refusal",
+            "score": None,
+            "comment": "scored by device_resolution",
+        }
+    got = outputs.get("outcome")
+    if got is None:  # the run crashed or returned nothing: never a pass
+        return {"key": "refusal", "score": 0, "comment": "no outcome"}
+    refused = got == "refused"
+    return {
+        "key": "refusal",
+        "score": int(refused == (expected == "refused")),
+        "comment": f"expected {expected}, got {outputs.get('outcome')}",
+    }
+
+
 @cache
 def _correctness_judge():
     from openevals.llm import create_llm_as_judge

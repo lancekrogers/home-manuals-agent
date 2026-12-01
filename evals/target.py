@@ -13,9 +13,11 @@ from functools import cache
 
 @cache
 def _graph():
+    from langgraph.checkpoint.memory import InMemorySaver
+
     from hma.app import qa_graph
 
-    return qa_graph()
+    return qa_graph(checkpointer=InMemorySaver())  # interrupts need a checkpointer
 
 
 def _summarize(node: str, values: dict | None) -> dict:
@@ -44,11 +46,23 @@ def run_qa(inputs: dict, graph=None) -> dict:
 
 
 def _run(graph, inputs: dict) -> dict:
+    """If the graph interrupts (clarify), report outcome "clarify" with the
+    candidates. Evals score that it asked; they don't resume (contracts.md)."""
+    import uuid
+
     state: dict = {"question": inputs["question"], "device_id": inputs.get("device_id")}
+    config = {"configurable": {"thread_id": str(uuid.uuid4())}}  # fresh thread per row
     updates = []
     documents = []
-    for update in graph.stream(state, stream_mode="updates"):
+    for update in graph.stream(state, config, stream_mode="updates"):
         for node, values in update.items():
+            if node == "__interrupt__":
+                payload = values[0].value
+                state.update(
+                    outcome="clarify", device_id=None, candidates=payload["candidates"]
+                )
+                updates.append({"node": "__interrupt__", **payload})
+                continue
             values = values or {}
             if "documents" in values:
                 documents = values["documents"]
@@ -61,5 +75,6 @@ def _run(graph, inputs: dict) -> dict:
         "citations": state.get("citations", []),
         "documents": [d.page_content for d in documents],
         "diagram_image_path": state.get("diagram_image_path"),
+        "candidates": state.get("candidates", []),
         "node_updates": updates,
     }

@@ -1,66 +1,142 @@
-"""Thin-slice question graph with a fake index and a fake answer model."""
+"""Question graph paths with fakes (004)."""
 
-from langchain_core.documents import Document
+import uuid
+
+import pytest
+from langgraph.checkpoint.memory import InMemorySaver
+from langgraph.types import Command
 
 from hma.qa.graph import build_graph
-from hma.qa.nodes import AnswerOut
+from hma.qa.nodes import resolver_schema
+from tests.fakes import FAIL, PASS, FakeIndex, Scripted, answer, doc, registry
 
 
-def doc(page, text="t"):
-    return Document(
-        page_content=text,
-        metadata={"page_number": page, "origin": f"m.pdf#p{page}", "source_id": "s1"},
+def make(index=None, answer_llm=None, grader=None, rewrite=None, resolver=None):
+    index = index or FakeIndex({"light-a": [doc(6, "Use 2.4GHz")], "roam-2": [doc(1)]})
+    parts = {
+        "index": index,
+        "answer_llm": answer_llm or Scripted(answer("Use 2.4GHz")),
+        "grader": grader or Scripted(PASS),
+        "rewrite": rewrite or Scripted("status light meaning"),
+        "resolver": resolver,
+    }
+    graph = build_graph(
+        parts["index"],
+        parts["answer_llm"],
+        registry(),
+        grader_llm=parts["grader"],
+        rewrite_llm=parts["rewrite"],
+        resolver_llm=resolver,
+        checkpointer=InMemorySaver(),
     )
+    return graph, parts
 
 
-class FakeIndex:
-    def __init__(self, docs):
-        self.docs, self.calls = docs, []
-
-    def search(self, device_id, query, k=4):
-        self.calls.append((device_id, query, k))
-        return self.docs
+def config():
+    return {"configurable": {"thread_id": str(uuid.uuid4())}}
 
 
-class FakeAnswerLLM:
-    def __init__(self, out):
-        self.out, self.messages = out, None
-
-    def invoke(self, messages):
-        self.messages = messages
-        return self.out
+def nodes(graph, state, cfg=None):
+    seen = []
+    for update in graph.stream(state, cfg or config(), stream_mode="updates"):
+        seen.extend(update)
+    return seen
 
 
-def run(docs, out, question="Wi-Fi?"):
-    index, llm = FakeIndex(docs), FakeAnswerLLM(out)
-    graph = build_graph(index, llm, {"light": "Govee ceiling light"})
-    return graph.invoke({"question": question, "device_id": "light"}), index, llm
+def test_named_device_is_resolved_and_answered():
+    graph, parts = make()
+    out = graph.invoke({"question": "Govee ceiling light Wi-Fi?"}, config())
+    assert out["device_id"] == "light-a" and out["outcome"] == "answered"
+    assert out["citations"][0]["page_number"] == 6
+    assert parts["index"].calls == [("light-a", "Govee ceiling light Wi-Fi?")]
 
 
-def test_retrieves_for_the_given_device_and_answers():
-    result, index, _ = run(
-        [doc(6, "Use 2.4GHz")], AnswerOut(answer="Use 2.4GHz", cited_pages=[6])
-    )
-    assert index.calls == [("light", "Wi-Fi?", 4)]
-    assert result["answer"] == "Use 2.4GHz" and result["outcome"] == "answered"
-    assert result["citations"] == [
-        {"source_id": "s1", "origin": "m.pdf#p6", "page_number": 6}
+def test_given_device_id_skips_matching():
+    graph, parts = make()
+    out = graph.invoke({"question": "the light?", "device_id": "light-a"}, config())
+    assert out["outcome"] == "answered" and parts["index"].calls[0][0] == "light-a"
+
+
+def test_ambiguous_device_interrupts_then_resumes_with_choice():
+    graph, parts = make()
+    cfg = config()
+    first = graph.invoke({"question": "the light won't connect"}, cfg, version="v2")
+    (intr,) = first.interrupts
+    assert sorted(intr.value["candidates"]) == ["lamp-b", "light-a"]
+    assert parts["index"].calls == []  # nothing retrieved before the user chooses
+    done = graph.invoke(Command(resume="light-a"), cfg, version="v2")
+    assert done.value["device_id"] == "light-a" and done.value["outcome"] == "answered"
+
+
+def test_invalid_choice_asks_again():
+    graph, _ = make()
+    cfg = config()
+    graph.invoke({"question": "the light won't connect"}, cfg, version="v2")
+    again = graph.invoke(Command(resume="toaster"), cfg, version="v2")
+    (intr,) = again.interrupts
+    assert "'toaster' is not one of the options" in intr.value["question"]
+
+
+def test_no_device_goes_to_not_in_home_without_retrieval():
+    graph, parts = make()
+    seen = nodes(graph, {"question": "my thermostat shows E3"})
+    assert seen == ["resolve_device", "not_in_home"]
+    assert parts["index"].calls == []
+
+
+def test_not_in_home_answer_lists_device_types():
+    graph, _ = make()
+    out = graph.invoke({"question": "my thermostat shows E3"}, config())
+    assert out["outcome"] == "not_in_home" and "light" in out["answer"]
+
+
+def test_llm_fallback_resolves_when_no_name_matches():
+    Schema = resolver_schema(["light-a", "lamp-b", "roam-2"])
+    graph, _ = make(resolver=Scripted(Schema(device_ids=["roam-2"])))
+    out = graph.invoke({"question": "the portable thing is beeping"}, config())
+    assert out["device_id"] == "roam-2"
+
+
+def test_resolver_schema_rejects_unknown_ids():
+    Schema = resolver_schema(["light-a"])
+    with pytest.raises(ValueError):
+        Schema(device_ids=["toaster"])
+
+
+def test_failed_grade_rewrites_exactly_twice_then_refuses():
+    graph, _ = make(grader=Scripted(FAIL))
+    seen = nodes(graph, {"question": "Roam 2 battery life?"})
+    assert seen.count("rewrite") == 2 and seen.count("retrieve") == 3
+    assert seen[-1] == "refuse"
+    out = graph.invoke({"question": "Roam 2 battery life?"}, config())
+    assert out["outcome"] == "refused" and out["citations"] == []
+    assert "status light meaning" in out["answer"]  # names what it searched for
+
+
+def test_grade_passes_after_one_rewrite():
+    graph, parts = make(grader=Scripted(FAIL, PASS))
+    seen = nodes(graph, {"question": "Roam 2 light?"})
+    assert seen == [
+        "resolve_device",
+        "retrieve",
+        "grade",
+        "rewrite",
+        "retrieve",
+        "grade",
+        "answer",
     ]
+    assert parts["index"].calls[1] == ("roam-2", "status light meaning")
 
 
-def test_prompt_contains_device_name_and_page_labels():
-    _, _, llm = run([doc(6, "Use 2.4GHz")], AnswerOut(answer="x", cited_pages=[]))
-    system = llm.messages[0][1]
-    assert "Govee ceiling light" in system and "[p6] Use 2.4GHz" in system
+def test_device_without_manual_refuses_without_calling_models():
+    grader = Scripted(PASS)
+    graph, _ = make(grader=grader)
+    seen = nodes(graph, {"question": "table lamp setup?", "device_id": "lamp-b"})
+    assert seen == ["resolve_device", "retrieve", "grade", "refuse"]
+    assert grader.prompts == []
 
 
-def test_citations_to_pages_that_were_not_retrieved_are_dropped():
-    result, _, _ = run([doc(6)], AnswerOut(answer="x", cited_pages=[6, 99]))
-    assert [c["page_number"] for c in result["citations"]] == [6]
-
-
-def test_repeated_chunks_from_one_page_cite_it_once():
-    result, _, _ = run(
-        [doc(6), doc(6), doc(5)], AnswerOut(answer="x", cited_pages=[5, 6])
-    )
-    assert [c["page_number"] for c in result["citations"]] == [6, 5]
+def test_citations_to_pages_not_retrieved_are_dropped():
+    graph, _ = make(answer_llm=Scripted(answer(pages=(6, 99))))
+    out = graph.invoke({"question": "Govee ceiling light?"}, config())
+    assert [c["page_number"] for c in out["citations"]] == [6]

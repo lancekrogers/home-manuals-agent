@@ -15,10 +15,10 @@ import uuid
 from collections import defaultdict
 
 from evals.dataset import load_rows, row_key
-from evals.evaluators import correctness, must_include
+from evals.evaluators import correctness, device_resolution, must_include, refusal
 from evals.target import run_qa
 
-EVALUATORS = [must_include, correctness]
+EVALUATORS = [must_include, correctness, device_resolution, refusal]
 
 
 def _examples(rows):
