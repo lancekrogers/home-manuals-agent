@@ -28,13 +28,17 @@ ask q *flags:
 add-source device *src:
     uv run python -m hma.cli add-source "{{device}}" {{src}}
 
-# Baseline experiment on the thin-slice split
-eval-thin:
-    uv run python -m evals.run --split thin
+# Baseline experiment on the thin-slice split (real models; minutes)
+eval-thin prefix="thin":
+    uv run python -m evals.run --split thin --prefix {{prefix}}
+
+# Pytest evals with @pytest.mark.langsmith (real models)
+eval-pytest:
+    uv run pytest evals -q
 
 # Full experiment
-eval:
-    uv run python -m evals.run --split full
+eval prefix="full":
+    uv run python -m evals.run --split full --prefix {{prefix}}
 
 # Open LangGraph Studio
 studio:

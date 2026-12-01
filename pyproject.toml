@@ -40,8 +40,13 @@ requires = ["hatchling"]
 build-backend = "hatchling.build"
 
 [tool.pytest.ini_options]
-testpaths = ["tests", "evals"]
+testpaths = ["tests"]  # model-calling evals run via `just eval-pytest`
 python_files = ["test_*.py"]
+filterwarnings = [
+    # third-party noise from langsmith 0.16.3; project warnings still show
+    "ignore:ast.Str is deprecated:DeprecationWarning:langsmith",
+    "ignore:'upload_runs' parameter is in beta",
+]
 
 [dependency-groups]
 dev = [
