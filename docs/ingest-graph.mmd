@@ -1,0 +1,30 @@
+---
+config:
+  flowchart:
+    curve: linear
+---
+graph TD;
+	__start__([<p>__start__</p>]):::first
+	validate(validate)
+	extract_pdf(extract_pdf)
+	extract_web(extract_web)
+	extract_photo(extract_photo)
+	diagrams(diagrams)
+	index(index)
+	__end__([<p>__end__</p>]):::last
+	__start__ --> validate;
+	diagrams --> index;
+	extract_pdf -.-> __end__;
+	extract_pdf -.-> diagrams;
+	extract_photo -.-> __end__;
+	extract_photo -.-> diagrams;
+	extract_web -.-> __end__;
+	extract_web -.-> diagrams;
+	validate -.-> __end__;
+	validate -.-> extract_pdf;
+	validate -.-> extract_photo;
+	validate -.-> extract_web;
+	index --> __end__;
+	classDef default fill:#f2f0ff,line-height:1.2
+	classDef first fill-opacity:0
+	classDef last fill:#bfb6fc

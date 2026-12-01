@@ -1,1 +1,180 @@
 # home-manuals-agent
+
+A LangGraph agent that answers troubleshooting questions about the devices in
+one smart home, from each device's own manuals. Manuals come in whatever form
+they exist in: PDF (including image-only PDFs), support web pages, or photos of
+a paper insert. Every answer cites its source and page. When the answer
+depends on a diagram, the agent answers from the page image and returns it.
+
+It is built around the questions a real home raises: *which* light? (it asks),
+a device that isn't registered (it says so), and a question the manual doesn't
+cover (it refuses instead of guessing).
+
+Models run locally on Ollama by default (no API cost). LangSmith evals run
+offline until a key is added (see [Configuration](#configuration)).
+
+## Quick start
+
+```bash
+just setup                                   # uv sync; creates .env from .env.example
+just smoke                                   # one model call + embeddings
+just add-source govee-ceiling-light          # ingest every source in the registry for a device
+just ask "The Roam won't pair with my phone" --trace   # asks which Roam, then answers
+just ask "Where is the USB-C port on the Roam 2?" --open   # answers from the diagram, opens it
+just studio                                  # LangGraph Studio (qa and ingest graphs)
+just test                                    # unit tests: no models, no network
+just eval full                               # full experiment, 9 evaluators
+```
+
+## How it works
+
+### Question graph (`src/hma/qa/`)
+
+```mermaid
+graph TD;
+	__start__([<p>__start__</p>]):::first
+	resolve_device(resolve_device)
+	clarify(clarify)
+	not_in_home(not_in_home)
+	retrieve(retrieve)
+	grade(grade)
+	rewrite(rewrite)
+	answer(answer)
+	diagram(diagram)
+	refuse(refuse)
+	__end__([<p>__end__</p>]):::last
+	__start__ --> resolve_device;
+	clarify --> retrieve;
+	grade -.-> answer;
+	grade -.-> diagram;
+	grade -.-> refuse;
+	grade -.-> rewrite;
+	resolve_device -.-> clarify;
+	resolve_device -.-> not_in_home;
+	resolve_device -.-> retrieve;
+	retrieve --> grade;
+	rewrite --> retrieve;
+	answer --> __end__;
+	diagram --> __end__;
+	not_in_home --> __end__;
+	refuse --> __end__;
+```
+
+| Node | What it does |
+|---|---|
+| `resolve_device` | Matches the question against the device registry (names, models, aliases). Falls back to an LLM limited to the registry's ids. |
+| `clarify` | `interrupt()` with the candidates when more than one device matches. Resume with `Command(resume=device_id)`. |
+| `not_in_home` | No registered device matches. No retrieval. |
+| `retrieve` | Chroma search, always filtered to the resolved device. |
+| `grade` | The judge model decides whether the excerpts answer the question, and whether the answer needs a picture. |
+| `rewrite` | Rewrites the search query from the grader's reason. At most 2 times. |
+| `answer` | Structured answer. Citations are limited to excerpts that were actually retrieved. |
+| `diagram` | Answers from the page image plus excerpts and returns the image path. |
+| `refuse` | Deterministic. Never invents an answer, and says what it searched for. |
+
+### Ingest graph (`src/hma/ingest/graph.py`)
+
+```mermaid
+graph TD;
+	__start__([<p>__start__</p>]):::first
+	validate(validate)
+	extract_pdf(extract_pdf)
+	extract_web(extract_web)
+	extract_photo(extract_photo)
+	diagrams(diagrams)
+	index(index)
+	__end__([<p>__end__</p>]):::last
+	__start__ --> validate;
+	diagrams --> index;
+	extract_pdf -.-> __end__;
+	extract_pdf -.-> diagrams;
+	extract_photo -.-> __end__;
+	extract_photo -.-> diagrams;
+	extract_web -.-> __end__;
+	extract_web -.-> diagrams;
+	validate -.-> __end__;
+	validate -.-> extract_pdf;
+	validate -.-> extract_photo;
+	validate -.-> extract_web;
+	index --> __end__;
+```
+
+- **PDF:** text layer; the vision model transcribes pages without one, or
+  every page when a source sets `vision: true` because its text layer is
+  incomplete.
+- **Web:** trafilatura main content, split by headings; an HTML snapshot is
+  kept.
+- **Photos:** ordered by file name, rotated upright from EXIF, transcribed.
+- **`diagrams`:** flags pages with diagrams and indexes a text description
+  next to the page text.
+- **Re-adding a source** replaces its chunks; there are no duplicates.
+
+### Devices (`registry/home.yaml`)
+
+| Device | Source |
+|---|---|
+| Govee ceiling light (H60A1) | PDF with no text layer (vision) |
+| Sonos Roam 2 | Quick start PDF whose text layer drops the setup steps (`vision: true`) |
+| Sonos Roam | Web guide + photographed quick start (a stand-in photo) |
+| Philips Hue Bridge v2 | Support web page |
+| IKEA SYMFONISK table lamp | None. Questions about it are refused. |
+
+## Evals (`evals/`)
+
+The dataset (`evals/dataset.jsonl`) was written from the manual pages before
+the code it tests. Categories: troubleshooting, procedure, spec, diagram,
+ambiguous device, not in home, not in manual.
+
+| Evaluator | Kind | Checks |
+|---|---|---|
+| `must_include` | code | Exact facts in troubleshooting and spec answers |
+| `device_resolution` | code | Right device, or asked with the right candidates, or reported not-in-home |
+| `refusal` | code | Refused exactly when the manuals don't cover it |
+| `citations` | code | Cited page text (looked up in the index) belongs to the device and supports the answer |
+| `diagram` | code | Returned the page image and cited the diagram page |
+| `trajectory` | code (agentevals) | Strict match of the node path, e.g. two rewrites then refuse |
+| `correctness` | LLM judge (openevals) | Answer vs reference |
+| `groundedness` | LLM judge (openevals) | No claims beyond the retrieved text |
+| `retrieval_relevance` | LLM judge (openevals) | Retrieved text relates to the question |
+| `extraction_line_recall` | code | Each extractor recovers the ground-truth lines (`evals/extraction/cases.yaml`) |
+
+The judge model is a different model family from the answering model. On
+Ollama, structured output uses tool calling: the `json_schema` method hung
+on long prompts.
+
+## Configuration
+
+`.env` (created by `just setup`). Models are `provider:model` strings:
+
+```
+HMA_CHAT_MODEL=ollama:qwen3.8:27b-mlx
+HMA_VISION_MODEL=ollama:qwen3.8:27b-mlx
+HMA_EMBED_MODEL=ollama:embeddinggemma-2:740m
+HMA_JUDGE_MODEL=ollama:gemma4:26b-mlx
+LANGSMITH_TRACING=false          # offline: nothing leaves the machine
+LANGSMITH_TEST_TRACKING=false
+```
+
+- **Hosted models:** run `uv sync --extra openai` (or `anthropic`), change
+  the prefixes and add the key.
+- **LangSmith:** set `LANGSMITH_TRACING=true`, `LANGSMITH_TEST_TRACKING=true`
+  and `LANGSMITH_API_KEY`. The same experiments then upload, so traces and
+  comparisons appear in the UI.
+- **Offline is enforced by a test.** `tests/test_offline_no_upload.py`
+  records HTTP sends and fails if an offline eval run tries to upload.
+
+## Layout
+
+```
+src/hma/   config, records, registry, index, app (wiring), cli
+           extract/{pdf,web,photo,vision,diagrams}.py
+           ingest/graph.py   qa/{state,nodes,graph}.py
+evals/     dataset.jsonl, extraction/cases.yaml, target.py, evaluators.py,
+           run.py, extraction_quality.py, sync_dataset.py, test_*.py
+tests/     unit tests with fakes (no models, no network)
+manuals/   MANIFEST.md only; PDFs and photos stay local (gitignored)
+```
+
+Manuals are the manufacturers' own free downloads (Govee CDN, sonos.com,
+philips-hue.com). They aren't committed; `manuals/MANIFEST.md` lists URLs and
+checksums.

@@ -1,0 +1,35 @@
+---
+config:
+  flowchart:
+    curve: linear
+---
+graph TD;
+	__start__([<p>__start__</p>]):::first
+	resolve_device(resolve_device)
+	clarify(clarify)
+	not_in_home(not_in_home)
+	retrieve(retrieve)
+	grade(grade)
+	rewrite(rewrite)
+	answer(answer)
+	diagram(diagram)
+	refuse(refuse)
+	__end__([<p>__end__</p>]):::last
+	__start__ --> resolve_device;
+	clarify --> retrieve;
+	grade -.-> answer;
+	grade -.-> diagram;
+	grade -.-> refuse;
+	grade -.-> rewrite;
+	resolve_device -.-> clarify;
+	resolve_device -.-> not_in_home;
+	resolve_device -.-> retrieve;
+	retrieve --> grade;
+	rewrite --> retrieve;
+	answer --> __end__;
+	diagram --> __end__;
+	not_in_home --> __end__;
+	refuse --> __end__;
+	classDef default fill:#f2f0ff,line-height:1.2
+	classDef first fill-opacity:0
+	classDef last fill:#bfb6fc
