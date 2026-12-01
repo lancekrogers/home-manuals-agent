@@ -2,9 +2,10 @@
 default:
     @just --list
 
-# Install dependencies into .venv
+# Install dependencies and create .env from .env.example if missing
 setup:
     uv sync
+    @test -f .env || (cp .env.example .env && echo "created .env from .env.example")
 
 # Run unit tests and pytest-based evals
 test:
