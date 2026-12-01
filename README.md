@@ -141,7 +141,7 @@ ambiguous device, not in home, not in manual.
 Latest full run (`full-final-ec96fb5e`, 40 rows, local models): the code
 evaluators (must_include, device_resolution, refusal, citations, diagram) score
 1.00, trajectory 0.97, correctness 0.97, groundedness 0.95, retrieval relevance
-1.00. The two judge misses were checked by hand and are judge errors; the
+1.00. The two judge misses were checked against the manual pages and are judge errors; the
 trajectory miss is a real extra rewrite. Qwen beat Gemma as the answering model
 on every code evaluator (`full-qwen3.8-v3` vs `full-gemma4-v3`).
 
