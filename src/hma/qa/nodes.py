@@ -6,6 +6,7 @@ fakes and the graph module stays free of global state.
 
 from __future__ import annotations
 
+import re
 from typing import Literal
 
 from langgraph.types import interrupt
@@ -75,6 +76,27 @@ def citations_for(cited: list[int], documents) -> list[Citation]:
     return out
 
 
+def coerce_answer(out) -> AnswerOut | None:
+    """Normalize a structured-answer call's result.
+
+    Accepts an AnswerOut, or include_raw output. When the model replied in
+    plain text instead of calling the tool (Qwen did, deterministically, for
+    "How long does the original Sonos Roam battery last?"), the text becomes
+    the answer and its [n] markers become the cited excerpts.
+    """
+    if out is None or isinstance(out, AnswerOut):
+        return out
+    if out.get("parsed") is not None:
+        return out["parsed"]
+    raw = out.get("raw")
+    text = getattr(raw, "content", "") if raw is not None else ""
+    if not isinstance(text, str) or not text.strip():
+        return None
+    cited = [int(n) for n in re.findall(r"\[(\d+)\]", text)]
+    answer = re.sub(r"\s*\[\d+\]", "", text).strip()
+    return AnswerOut(answer=answer, cited_excerpts=list(dict.fromkeys(cited)))
+
+
 def make_retrieve(index, k: int = 4):
     def retrieve(state: QAState) -> dict:
         query = state.get("query") or state["question"]
@@ -92,9 +114,15 @@ def make_answer(answer_llm, device_names: dict[str, str]):
             device=device_names.get(state["device_id"], state["device_id"]),
             context=format_context(docs),
         )
-        out: AnswerOut = answer_llm.invoke(
-            [("system", system), ("human", state["question"])]
+        out = coerce_answer(
+            answer_llm.invoke([("system", system), ("human", state["question"])])
         )
+        if out is None:  # no tool call and no text: refuse rather than crash or invent
+            return {
+                "answer": "I couldn't produce an answer from the manual for that.",
+                "citations": [],
+                "outcome": "refused",
+            }
         return {
             "answer": out.answer,
             "citations": citations_for(out.cited_excerpts, docs),
@@ -343,10 +371,10 @@ def make_diagram(vision_llm, device_names: dict[str, str], fallback_llm=None):
                 {"type": "image", "base64": b64, "mime_type": "image/png"},
             ]
         )
-        out: AnswerOut | None = vision_llm.invoke([("system", system), message])
+        out = coerce_answer(vision_llm.invoke([("system", system), message]))
         if out is None and fallback_llm is not None:
-            out = fallback_llm.invoke(
-                [("system", system), ("human", state["question"])]
+            out = coerce_answer(
+                fallback_llm.invoke([("system", system), ("human", state["question"])])
             )
         if out is None:
             out = AnswerOut(

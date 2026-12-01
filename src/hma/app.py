@@ -39,12 +39,12 @@ def qa_graph(checkpointer=None):
     reg = registry()
     return build_graph(
         index(),
-        structured(s.chat_model, AnswerOut),
+        structured(s.chat_model, AnswerOut, include_raw=True),
         reg,
         grader_llm=structured(s.judge_model, GradeOut),
         rewrite_llm=_chat(s.chat_model),
         resolver_llm=structured(s.chat_model, resolver_schema([d.id for d in reg])),
-        vision_llm=structured(s.vision_model, AnswerOut),
+        vision_llm=structured(s.vision_model, AnswerOut, include_raw=True),
         checkpointer=checkpointer,
     )
 

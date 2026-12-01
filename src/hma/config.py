@@ -122,9 +122,16 @@ def _chat(model: str):
     return init_chat_model(model, **chat_kwargs(model))
 
 
-def structured(model: str, schema):
-    """A chat model that returns `schema` (a pydantic class or JSON schema)."""
-    return _chat(model).with_structured_output(schema, **structured_kwargs(model))
+def structured(model: str, schema, include_raw: bool = False):
+    """A chat model that returns `schema` (a pydantic class or JSON schema).
+
+    include_raw=True returns {"parsed", "raw", "parsing_error"} so callers can
+    recover when a local model answers in plain text instead of calling the
+    structured-output tool (see qa.nodes.coerce_answer).
+    """
+    return _chat(model).with_structured_output(
+        schema, include_raw=include_raw, **structured_kwargs(model)
+    )
 
 
 def judge_model(settings: Settings | None = None):

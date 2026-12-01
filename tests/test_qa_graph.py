@@ -217,3 +217,24 @@ def test_diagram_falls_back_to_text_model_when_vision_returns_nothing(tmp_path):
     out = graph.invoke({"question": "Where is the USB-C port on the Roam 2?"}, config())
     assert out["answer"] == "Below the Power button." and out["outcome"] == "answered"
     assert out["diagram_image_path"].endswith("p1.png")
+
+
+def test_plain_text_reply_is_recovered_with_bracket_citations():
+    from langchain_core.messages import AIMessage
+
+    reply = {
+        "parsed": None,
+        "raw": AIMessage(content="Up to 10 hours on a charge.\n\n[1]"),
+    }
+    graph, _ = make(answer_llm=Scripted(reply))
+    out = graph.invoke({"question": "Govee ceiling light battery?"}, config())
+    assert (
+        out["answer"] == "Up to 10 hours on a charge." and out["outcome"] == "answered"
+    )
+    assert [c["page_number"] for c in out["citations"]] == [6]
+
+
+def test_empty_reply_does_not_crash():
+    graph, _ = make(answer_llm=Scripted({"parsed": None, "raw": None}))
+    out = graph.invoke({"question": "Govee ceiling light?"}, config())
+    assert out["outcome"] == "refused" and out["citations"] == []
