@@ -75,5 +75,17 @@ class ManualIndex:
     def search(self, device_id: str, query: str, k: int = 4) -> list[Document]:
         return self.store.similarity_search(query, k=k, filter={"device_id": device_id})
 
+    def page_text(self, source_id: str, page_number: int) -> tuple[str, str | None]:
+        """All chunk text for one page, and the device it belongs to."""
+        got = self.store.get(
+            where={"$and": [{"source_id": source_id}, {"page_number": page_number}]}
+        )
+        pairs = sorted(
+            zip(got["metadatas"], got["documents"], strict=True),
+            key=lambda p: p[0]["chunk_index"],
+        )
+        device = pairs[0][0]["device_id"] if pairs else None
+        return "\n\n".join(text for _, text in pairs), device
+
     def count(self) -> int:
         return len(self.store.get()["ids"])

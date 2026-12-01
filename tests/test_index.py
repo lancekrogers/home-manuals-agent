@@ -71,3 +71,13 @@ def test_long_page_splits_on_paragraphs():
     chunks = chunk_text(text)
     assert len(chunks) == 2 and chunks[0] == "x" * 900
     assert "".join(chunks).replace("\n", "") == text.replace("\n", "")
+
+
+def test_page_text_joins_chunks_and_names_device(index):
+    long = "\n\n".join(["a" * 900, "b" * 900])
+    index.add_records(
+        [record("light", "s1", 3, long), record("light", "s1", 4, "other")]
+    )
+    text, device = index.page_text("s1", 3)
+    assert text == "a" * 900 + "\n\n" + "b" * 900 and device == "light"
+    assert index.page_text("s1", 99) == ("", None)

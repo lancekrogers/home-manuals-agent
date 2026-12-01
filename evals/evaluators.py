@@ -73,6 +73,108 @@ def refusal(outputs: dict, reference_outputs: dict) -> dict:
     }
 
 
+STOPWORDS = {
+    "the",
+    "a",
+    "an",
+    "and",
+    "or",
+    "to",
+    "of",
+    "in",
+    "on",
+    "for",
+    "with",
+    "your",
+    "you",
+    "it",
+    "is",
+    "are",
+    "be",
+    "this",
+    "that",
+    "from",
+    "then",
+    "should",
+    "say",
+    "does",
+    "doesn't",
+    "manual",
+    "agent",
+    "cover",
+    "covers",
+}
+
+
+def key_terms(reference_outputs: dict) -> list[str]:
+    """must_include terms plus content words from the reference's first sentence."""
+    first = re.split(r"(?<=[.!?])\s", reference_outputs.get("answer", ""), maxsplit=1)[
+        0
+    ]
+    words = [
+        w
+        for w in re.findall(r"[a-z0-9.]+", first.lower())
+        if len(w) > 3 and w not in STOPWORDS
+    ]
+    return list(
+        dict.fromkeys(
+            [*(t.lower() for t in reference_outputs.get("must_include", [])), *words]
+        )
+    )
+
+
+def make_citation_check(page_text):
+    """page_text(source_id, page_number) -> (text, device_id); index.page_text in practice.
+
+    A citation is valid when its page belongs to the expected device and holds
+    every must_include term and at least half of the reference's key words.
+    Score = fraction of valid citations; answered rows with none score 0.
+    """
+
+    def citation_check(outputs: dict, reference_outputs: dict) -> dict:
+        if (
+            reference_outputs.get("outcome") != "answered"
+            or outputs.get("outcome") != "answered"
+        ):
+            return {"key": "citations", "score": None, "comment": "not an answered row"}
+        cites = outputs.get("citations") or []
+        if not cites:
+            return {
+                "key": "citations",
+                "score": 0,
+                "comment": "answered without citations",
+            }
+        must = [t.lower() for t in reference_outputs.get("must_include", [])]
+        terms = key_terms(reference_outputs)
+        valid, notes = 0, []
+        for c in cites:
+            text, device = page_text(c["source_id"], c["page_number"])
+            text = _norm(text)
+            hits = [t for t in terms if t in text]
+            ok = (
+                device == reference_outputs.get("device_id")
+                and all(t in text for t in must)
+                and len(hits) >= max(1, len(terms) // 2)
+            )
+            valid += ok
+            notes.append(
+                f"p{c['page_number']}:{'ok' if ok else 'bad'}({len(hits)}/{len(terms)})"
+            )
+        return {
+            "key": "citations",
+            "score": valid / len(cites),
+            "comment": " ".join(notes),
+        }
+
+    return citation_check
+
+
+def citations(outputs: dict, reference_outputs: dict) -> dict:
+    from hma.app import index
+
+    return make_citation_check(index().page_text)(outputs, reference_outputs)
+
+
 @cache
 def _correctness_judge():
     from openevals.llm import create_llm_as_judge

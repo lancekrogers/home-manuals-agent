@@ -1,6 +1,12 @@
 import pytest
 
-from evals.evaluators import device_resolution, must_include, refusal
+from evals.evaluators import (
+    device_resolution,
+    key_terms,
+    make_citation_check,
+    must_include,
+    refusal,
+)
 from evals.run import summary
 
 
@@ -81,3 +87,50 @@ def test_refusal(got, expected, score):
 
 def test_refusal_without_outcome_fails():
     assert refusal({}, {"outcome": "answered"})["score"] == 0
+
+
+PAGES = {
+    ("s", 6): (
+        "Ensure that your Wi-Fi router is 2.4GHz capable (5GHz is not supported).",
+        "light",
+    ),
+    ("s", 3): ("Safety instructions. Do not disassemble.", "light"),
+    ("t", 6): ("Ensure that your Wi-Fi router is 2.4GHz capable.", "speaker"),
+}
+REF = {
+    "outcome": "answered",
+    "device_id": "light",
+    "answer": "It needs a 2.4GHz Wi-Fi router; 5GHz is not supported.",
+    "must_include": ["2.4"],
+}
+check = make_citation_check(lambda s, p: PAGES.get((s, p), ("", None)))
+
+
+def cite(source, page):
+    return {"source_id": source, "page_number": page, "origin": f"x#p{page}"}
+
+
+def test_citation_on_supporting_page_is_valid():
+    assert (
+        check({"outcome": "answered", "citations": [cite("s", 6)]}, REF)["score"] == 1
+    )
+
+
+def test_half_valid_citations_score_half():
+    out = {"outcome": "answered", "citations": [cite("s", 6), cite("s", 3)]}
+    assert check(out, REF)["score"] == 0.5
+
+
+def test_page_from_another_device_is_invalid():
+    assert (
+        check({"outcome": "answered", "citations": [cite("t", 6)]}, REF)["score"] == 0
+    )
+
+
+def test_answered_without_citations_scores_zero_and_refusals_skip():
+    assert check({"outcome": "answered", "citations": []}, REF)["score"] == 0
+    assert check({"outcome": "refused"}, REF)["score"] is None
+
+
+def test_key_terms_use_first_sentence_and_must_include():
+    assert key_terms(REF)[:3] == ["2.4", "needs", "2.4ghz"]
