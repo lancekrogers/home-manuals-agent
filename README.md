@@ -153,6 +153,45 @@ The judge model is a different model family from the answering model. On
 Ollama, structured output uses tool calling: the `json_schema` method hung
 on long prompts.
 
+## Beyond one home
+
+The same shape fits a fleet of field equipment, such as ATMs. Each site has
+its own mix of machine models, the documentation arrives as vendor PDFs,
+scanned bulletins and web pages, and a technician's question has to resolve to
+the machine actually at that site before any retrieval. The registry plays the
+site's asset inventory, clarify becomes "the lobby ATM or the drive-up one?",
+and not-in-home becomes "that model isn't deployed here".
+
+### Online evals (not built)
+
+The suite above is offline: known questions, reference answers. With real
+users you also want checks on runs nobody predicted:
+- Trace every run with the device, outcome and model as metadata.
+- Run the reference-free code checks on every run: `citations` (the cited
+  page belongs to the resolved device) and `trajectory` (refusals took
+  exactly two rewrites; not-in-home never retrieved).
+- Run `groundedness` and `retrieval_relevance` on a sample of answers, with
+  the judge in another model family.
+- Send failing and down-voted runs to an annotation queue; each reviewed run
+  becomes a new row in the offline dataset.
+- Alert when the clarify rate jumps (a missing alias), the refusal rate jumps
+  (a missing or changed manual), or a new manual's extraction recall falls
+  below 0.9.
+
+## Known limits
+
+- The dataset is 40 rows over about 25 chunks, and its references were
+  checked by the author, not an independent reviewer.
+- The photo source is a stand-in made from a rendered page
+  (`scripts/make_photo_standin.py`); real photos of paper inserts (glare,
+  curl, perspective) are untested.
+- The Govee model (H60A1) is assumed; the light didn't answer on the LAN.
+- A web page without headings is one section, so its citations point at the
+  page, not the exact passage. The original Roam's "flashing orange" question
+  needs a rewrite because of it.
+- Diagram answers can add a detail the page doesn't support, and no evaluator
+  measures that (see Evals).
+
 ## Configuration
 
 `.env` (created by `just setup`). Models are `provider:model` strings:
