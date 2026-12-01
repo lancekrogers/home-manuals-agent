@@ -196,3 +196,24 @@ def test_picture_question_without_diagram_page_uses_text_answer():
     )
     seen = nodes(graph, {"question": "Where is the port on the Roam 2?"})
     assert seen[-1] == "answer"
+
+
+def test_diagram_falls_back_to_text_model_when_vision_returns_nothing(tmp_path):
+    from hma.qa.nodes import GradeOut
+
+    index = FakeIndex({"roam-2": [diagram_doc_at(tmp_path)]})
+    text_llm = Scripted(answer("Below the Power button.", cited=(1,)))
+    graph = build_graph(
+        index,
+        text_llm,
+        registry(),
+        grader_llm=Scripted(
+            GradeOut(answers_question=True, reason="d", needs_diagram=True)
+        ),
+        rewrite_llm=Scripted("q"),
+        vision_llm=Scripted(None),
+        checkpointer=InMemorySaver(),
+    )
+    out = graph.invoke({"question": "Where is the USB-C port on the Roam 2?"}, config())
+    assert out["answer"] == "Below the Power button." and out["outcome"] == "answered"
+    assert out["diagram_image_path"].endswith("p1.png")

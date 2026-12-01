@@ -47,7 +47,10 @@ def build_graph(
     builder.add_node("grade", make_grade(grader_llm, names))
     builder.add_node("rewrite", make_rewrite(rewrite_llm))
     builder.add_node("answer", make_answer(answer_llm, names))
-    builder.add_node("diagram", make_diagram(vision_llm or answer_llm, names))
+    builder.add_node(
+        "diagram",
+        make_diagram(vision_llm or answer_llm, names, fallback_llm=answer_llm),
+    )
     builder.add_node("refuse", make_refuse(names))
 
     builder.add_edge(START, "resolve_device")

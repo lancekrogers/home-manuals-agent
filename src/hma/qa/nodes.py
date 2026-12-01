@@ -314,8 +314,14 @@ Excerpts:
 {context}"""
 
 
-def make_diagram(vision_llm, device_names: dict[str, str]):
-    """vision_llm: an image-capable chat model bound to AnswerOut."""
+def make_diagram(vision_llm, device_names: dict[str, str], fallback_llm=None):
+    """vision_llm: an image-capable chat model bound to AnswerOut.
+
+    With an image attached, local vision models sometimes skip the structured
+    tool call and return None (seen in full-qwen3.8-8ea9fb6a). Then the text
+    model answers from the excerpts, which include the indexed diagram
+    description, and the page image is still returned.
+    """
 
     def diagram(state: QAState) -> dict:
         import base64
@@ -337,7 +343,16 @@ def make_diagram(vision_llm, device_names: dict[str, str]):
                 {"type": "image", "base64": b64, "mime_type": "image/png"},
             ]
         )
-        out: AnswerOut = vision_llm.invoke([("system", system), message])
+        out: AnswerOut | None = vision_llm.invoke([("system", system), message])
+        if out is None and fallback_llm is not None:
+            out = fallback_llm.invoke(
+                [("system", system), ("human", state["question"])]
+            )
+        if out is None:
+            out = AnswerOut(
+                answer="I couldn't read the diagram for that question.",
+                cited_excerpts=[],
+            )
         citations = citations_for(out.cited_excerpts, docs)
         diagram_cite = Citation(
             source_id=page.metadata["source_id"],
