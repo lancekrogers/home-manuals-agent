@@ -142,8 +142,12 @@ Latest full run (`full-final-ec96fb5e`, 40 rows, local models): the code
 evaluators (must_include, device_resolution, refusal, citations, diagram) score
 1.00, trajectory 0.97, correctness 0.97, groundedness 0.95, retrieval relevance
 1.00. The two judge misses were checked against the manual pages and are judge errors; the
-trajectory miss is a real extra rewrite. Qwen beat Gemma as the answering model
-on every code evaluator (`full-qwen3.8-v3` vs `full-gemma4-v3`).
+trajectory miss is a real extra rewrite. Qwen led or tied Gemma as the answering model
+on every code evaluator (`full-qwen3.8-v3` vs `full-gemma4-v3`; one Gemma miss was a since-fixed resolver crash).
+
+Known gap: in diagram answers, an extra unsupported detail isn't measured.
+The groundedness judge can't see the page image, so it's switched off for
+image answers.
 
 The judge model is a different model family from the answering model. On
 Ollama, structured output uses tool calling: the `json_schema` method hung
