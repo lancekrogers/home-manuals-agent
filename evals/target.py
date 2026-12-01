@@ -27,6 +27,12 @@ def _summarize(node: str, values: dict | None) -> dict:
     return {"node": node, **values}
 
 
+def clarify_text(payload: dict) -> str:
+    names = payload.get("names", {})
+    options = " or ".join(names.get(c, c) for c in payload["candidates"])
+    return f"{payload['question']} {options}?"
+
+
 def _offline() -> bool:
     from hma.app import settings
 
@@ -59,7 +65,12 @@ def _run(graph, inputs: dict) -> dict:
             if node == "__interrupt__":
                 payload = values[0].value
                 state.update(
-                    outcome="clarify", device_id=None, candidates=payload["candidates"]
+                    outcome="clarify",
+                    device_id=None,
+                    candidates=payload["candidates"],
+                    answer=clarify_text(
+                        payload
+                    ),  # what the user sees, so judges can score it
                 )
                 updates.append({"node": "__interrupt__", **payload})
                 continue

@@ -62,3 +62,23 @@ def test_each_call_starts_fresh():
     second = run_qa({"question": "b", "device_id": "light-a"}, graph=graph)
     assert first["documents"] == second["documents"] == ["Use 2.4GHz"]
     assert len(second["node_updates"]) == len(first["node_updates"]) == 4
+
+
+def test_clarify_interrupt_becomes_a_visible_question():
+    from langgraph.checkpoint.memory import InMemorySaver
+
+    graph = build_graph(
+        FakeIndex(),
+        FakeLLM(),
+        registry(),
+        grader_llm=Scripted(PASS),
+        rewrite_llm=Scripted("q"),
+        checkpointer=InMemorySaver(),
+    )
+    out = run_qa({"question": "the light won't connect"}, graph=graph)
+    assert out["outcome"] == "clarify" and sorted(out["candidates"]) == [
+        "lamp-b",
+        "light-a",
+    ]
+    assert out["answer"].startswith("Which device do you mean?")
+    assert "Govee ceiling light" in out["answer"] and "Table lamp" in out["answer"]
