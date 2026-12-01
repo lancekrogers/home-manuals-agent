@@ -21,7 +21,12 @@ from dataclasses import dataclass
 
 from dotenv import load_dotenv
 
-MODEL_VARS = ("HMA_CHAT_MODEL", "HMA_VISION_MODEL", "HMA_EMBED_MODEL", "HMA_JUDGE_MODEL")
+MODEL_VARS = (
+    "HMA_CHAT_MODEL",
+    "HMA_VISION_MODEL",
+    "HMA_EMBED_MODEL",
+    "HMA_JUDGE_MODEL",
+)
 LANGSMITH_VARS = ("LANGSMITH_API_KEY", "LANGSMITH_PROJECT")
 
 # Provider prefix -> environment variable holding its key. None: no key needed.
