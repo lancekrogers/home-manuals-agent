@@ -19,12 +19,26 @@ from evals.evaluators import (
     citations,
     correctness,
     device_resolution,
+    diagram,
+    groundedness,
     must_include,
     refusal,
+    retrieval_relevance,
+    trajectory,
 )
 from evals.target import run_qa
 
-EVALUATORS = [must_include, correctness, device_resolution, refusal, citations]
+EVALUATORS = [
+    must_include,
+    correctness,
+    device_resolution,
+    refusal,
+    citations,
+    diagram,
+    trajectory,
+    groundedness,
+    retrieval_relevance,
+]
 
 
 def _examples(rows):

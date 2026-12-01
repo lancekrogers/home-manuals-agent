@@ -2,10 +2,12 @@ import pytest
 
 from evals.evaluators import (
     device_resolution,
+    diagram,
     key_terms,
     make_citation_check,
     must_include,
     refusal,
+    trajectory,
 )
 from evals.run import summary
 
@@ -134,3 +136,84 @@ def test_answered_without_citations_scores_zero_and_refusals_skip():
 
 def test_key_terms_use_first_sentence_and_must_include():
     assert key_terms(REF)[:3] == ["2.4", "needs", "2.4ghz"]
+
+
+def test_diagram_evaluator():
+    ref = {"diagram_origin": "roam2.pdf#p1"}
+    good = {
+        "diagram_image_path": "data/pages/x/p1.png",
+        "citations": [{"origin": "roam2.pdf#p1"}],
+    }
+    assert diagram(good, ref)["score"] == 1
+    assert diagram({**good, "diagram_image_path": None}, ref)["score"] == 0
+    assert diagram({**good, "citations": [{"origin": "x#p2"}]}, ref)["score"] == 0
+    assert diagram(good, {"answer": "x"})["score"] is None
+
+
+def steps(*nodes):
+    return {"node_updates": [{"node": n} for n in nodes]}
+
+
+@pytest.mark.parametrize(
+    ("nodes", "reference", "score"),
+    [
+        (("resolve_device", "retrieve", "grade", "answer"), {"outcome": "answered"}, 1),
+        (
+            (
+                "resolve_device",
+                "retrieve",
+                "grade",
+                "rewrite",
+                "retrieve",
+                "grade",
+                "answer",
+            ),
+            {"outcome": "answered"},
+            0,
+        ),
+        (("resolve_device", "__interrupt__"), {"outcome": "clarify"}, 1),
+        (("resolve_device", "not_in_home"), {"outcome": "not_in_home"}, 1),
+        (("resolve_device", "retrieve", "grade", "refuse"), {"outcome": "refused"}, 1),
+        (
+            (
+                "resolve_device",
+                "retrieve",
+                "grade",
+                "rewrite",
+                "retrieve",
+                "grade",
+                "rewrite",
+                "retrieve",
+                "grade",
+                "refuse",
+            ),
+            {"outcome": "refused"},
+            1,
+        ),
+        (
+            (
+                "resolve_device",
+                "retrieve",
+                "grade",
+                "rewrite",
+                "retrieve",
+                "grade",
+                "refuse",
+            ),
+            {"outcome": "refused"},
+            0,
+        ),
+        (
+            ("resolve_device", "retrieve", "grade", "diagram"),
+            {"outcome": "answered", "diagram_origin": "x"},
+            1,
+        ),
+        (
+            ("resolve_device", "retrieve", "grade", "answer"),
+            {"outcome": "answered", "diagram_origin": "x"},
+            0,
+        ),
+    ],
+)
+def test_trajectory(nodes, reference, score):
+    assert trajectory(steps(*nodes), reference)["score"] == score

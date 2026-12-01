@@ -175,6 +175,21 @@ def citations(outputs: dict, reference_outputs: dict) -> dict:
     return make_citation_check(index().page_text)(outputs, reference_outputs)
 
 
+def diagram(outputs: dict, reference_outputs: dict) -> dict:
+    """Diagram rows: the agent returned a page image and cited the diagram page."""
+    expected = reference_outputs.get("diagram_origin")
+    if not expected:
+        return {"key": "diagram", "score": None, "comment": "not a diagram row"}
+    cited = [c["origin"] for c in outputs.get("citations") or []]
+    shown = bool(outputs.get("diagram_image_path"))
+    ok = shown and expected in cited
+    return {
+        "key": "diagram",
+        "score": int(ok),
+        "comment": f"image {'shown' if shown else 'missing'}; cited {cited}, expected {expected}",
+    }
+
+
 @cache
 def _correctness_judge():
     from openevals.llm import create_llm_as_judge
@@ -204,3 +219,95 @@ def correctness(inputs: dict, outputs: dict, reference_outputs: dict) -> dict:
         "score": int(bool(result["score"])),
         "comment": result.get("comment"),
     }
+
+
+# --- 007: RAG judges and trajectory -----------------------------------------
+
+
+@cache
+def _rag_judge(prompt_name: str, key: str):
+    from openevals import prompts
+    from openevals.llm import create_llm_as_judge
+
+    from hma.app import settings
+    from hma.config import judge_model, structured_kwargs
+
+    s = settings()
+    return create_llm_as_judge(
+        prompt=getattr(prompts, prompt_name),
+        judge=judge_model(s),
+        feedback_key=key,
+        structured_output_kwargs=structured_kwargs(s.judge_model),
+    )
+
+
+def groundedness(inputs: dict, outputs: dict) -> dict:
+    """LLM-as-judge: does the answer stay within the retrieved text?"""
+    if outputs.get("outcome") != "answered" or not outputs.get("documents"):
+        return {
+            "key": "groundedness",
+            "score": None,
+            "comment": "no answer from documents",
+        }
+    result = _rag_judge("RAG_GROUNDEDNESS_PROMPT", "groundedness")(
+        context="\n\n".join(outputs["documents"]), outputs=outputs["answer"]
+    )
+    return {
+        "key": "groundedness",
+        "score": int(bool(result["score"])),
+        "comment": result.get("comment"),
+    }
+
+
+def retrieval_relevance(inputs: dict, outputs: dict) -> dict:
+    """LLM-as-judge: is the retrieved text relevant to the question?"""
+    if not outputs.get("documents"):
+        return {
+            "key": "retrieval_relevance",
+            "score": None,
+            "comment": "nothing retrieved",
+        }
+    result = _rag_judge("RAG_RETRIEVAL_RELEVANCE_PROMPT", "retrieval_relevance")(
+        inputs=inputs["question"], context="\n\n".join(outputs["documents"])
+    )
+    return {
+        "key": "retrieval_relevance",
+        "score": int(bool(result["score"])),
+        "comment": result.get("comment"),
+    }
+
+
+ANSWER = ["resolve_device", "retrieve", "grade"]
+RETRY = ["rewrite", "retrieve", "grade"]
+EXPECTED_PATHS = {
+    "answered": [ANSWER + ["answer"]],
+    "diagram": [ANSWER + ["diagram"]],
+    "clarify": [["resolve_device", "__interrupt__"]],
+    "not_in_home": [["resolve_device", "not_in_home"]],
+    # no manual: refuse at once; with a manual: exactly two rewrites first
+    "refused": [ANSWER + ["refuse"], ANSWER + RETRY + RETRY + ["refuse"]],
+}
+
+
+def trajectory(outputs: dict, reference_outputs: dict) -> dict:
+    """Strict graph-trajectory match (agentevals) against the expected path(s).
+
+    Answered rows must take the direct path, so a rewrite on an answerable
+    question shows up as a trajectory miss even when the answer is right.
+    """
+    from agentevals.graph_trajectory.strict import graph_trajectory_strict_match
+
+    steps = [u["node"] for u in outputs.get("node_updates") or []]
+    kind = (
+        "diagram"
+        if reference_outputs.get("diagram_origin")
+        else reference_outputs["outcome"]
+    )
+    for path in EXPECTED_PATHS[kind]:
+        result = graph_trajectory_strict_match(
+            outputs={"inputs": [], "results": [], "steps": [steps]},
+            reference_outputs={"inputs": [], "results": [], "steps": [path]},
+        )
+        if result["score"]:
+            return {"key": "trajectory", "score": 1, "comment": " -> ".join(steps)}
+    return {"key": "trajectory", "score": 0, "comment": " -> ".join(steps)}
