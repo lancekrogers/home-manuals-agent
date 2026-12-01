@@ -81,3 +81,11 @@ def test_page_numbers_out_of_range(bad):
 def test_clean_transcription_drops_image_placeholders():
     raw = "# Pairing\n\n![](imgs/img_in_image_box_1.jpg)\n\n\n\nStep 1"
     assert clean_transcription(raw) == "# Pairing\n\nStep 1"
+
+
+def test_vision_flag_transcribes_pages_that_have_text(manual, tmp_path):
+    fake = FakeTranscriber()
+    records = extract_pdf(
+        manual, "d", vision=True, image_dir=tmp_path / "p", transcribe=fake
+    )
+    assert [r.text for r in records] == ["Transcribed page", "Transcribed page"]

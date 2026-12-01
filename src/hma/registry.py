@@ -1,13 +1,16 @@
-"""Device registry: registry/home.yaml (contracts.md "Registry")."""
+"""Device registry: registry/home.yaml (contracts.md "Registry", D008)."""
 
 from __future__ import annotations
 
-from dataclasses import dataclass, field
+import re
+from dataclasses import asdict, dataclass, field
+from datetime import date
 from pathlib import Path
 
 import yaml
 
 DEFAULT_PATH = Path("registry/home.yaml")
+SOURCE_TYPES = {"pdf", "web", "photo"}
 
 
 class RegistryError(ValueError):
@@ -19,7 +22,8 @@ class Source:
     type: str  # pdf | web | photo
     location: str  # path, URL, or comma-separated photo paths
     added: str
-    pages: str | None = None
+    pages: str | None = None  # "3-7"; PDF only
+    vision: bool = False  # transcribe page images even when a text layer exists
 
 
 @dataclass
@@ -33,32 +37,125 @@ class Device:
     room: str | None = None
     sources: list[Source] = field(default_factory=list)
 
+    def terms(self) -> list[str]:
+        """Lowercased names this device answers to."""
+        words = [self.id.replace("-", " "), self.name, self.model, *self.aliases]
+        return sorted({w.lower() for w in words if w}, key=len, reverse=True)
 
-def load_registry(path: Path = DEFAULT_PATH) -> dict[str, Device]:
-    if not Path(path).is_file():
+
+def _contains(text: str, term: str) -> bool:
+    return re.search(rf"(?<![\w-]){re.escape(term)}(?![\w-])", text) is not None
+
+
+class Registry:
+    def __init__(self, devices: list[Device], path: Path | None = None):
+        self.devices = {d.id: d for d in devices}
+        self.path = path
+
+    def __iter__(self):
+        return iter(self.devices.values())
+
+    def __len__(self):
+        return len(self.devices)
+
+    def get(self, device_id: str) -> Device:
+        try:
+            return self.devices[device_id]
+        except KeyError:
+            known = ", ".join(sorted(self.devices)) or "none"
+            raise RegistryError(
+                f"unknown device {device_id!r} (known: {known})"
+            ) from None
+
+    def match(self, text: str) -> list[Device]:
+        """Devices named in `text` (D008 rules).
+
+        Whole-word, case-insensitive match on id, name, model and aliases, using
+        each device's longest matching term. Two refinements:
+        - A term shared by several devices ("light", "roam", "speaker") only
+          counts when no device matched a term of its own. So "Hue bridge light"
+          picks the bridge, while "the light" matches every light.
+        - A term inside a longer matched term is dropped, so "Roam 2" never
+          also matches the Roam.
+        """
+        text = text.lower()
+        hits = {}
+        for device in self:
+            found = [t for t in device.terms() if _contains(text, t)]
+            if found:
+                hits[device.id] = found[0]  # longest matching term
+        shared = self._shared_terms()
+        if any(term not in shared for term in hits.values()):
+            hits = {d: t for d, t in hits.items() if t not in shared}
+        terms = list(hits.values())
+        return [
+            self.devices[device_id]
+            for device_id, term in hits.items()
+            if not any(term != other and _contains(other, term) for other in terms)
+        ]
+
+    def _shared_terms(self) -> set[str]:
+        seen, shared = set(), set()
+        for device in self:
+            for term in device.terms():
+                (shared if term in seen else seen).add(term)
+        return shared
+
+    def types(self) -> list[str]:
+        return sorted({d.type for d in self})
+
+    def add_source(self, device_id: str, source: Source) -> bool:
+        """Record a source on a device; False if it was already there."""
+        device = self.get(device_id)
+        if any(s.location == source.location for s in device.sources):
+            return False
+        device.sources.append(source)
+        return True
+
+    def save(self, path: Path | None = None) -> None:
+        path = Path(path or self.path or DEFAULT_PATH)
+        data = {"devices": [_clean(asdict(d)) for d in self]}
+        path.write_text(
+            "# Device registry. Contract: festival 002_PLAN/plan/contracts.md (D008).\n"
+            + yaml.safe_dump(data, sort_keys=False, allow_unicode=True)
+        )
+
+
+def _clean(device: dict) -> dict:
+    device["sources"] = [
+        {k: v for k, v in s.items() if v not in (None, False)}
+        for s in device["sources"]
+    ]
+    return device
+
+
+def load_registry(path: Path = DEFAULT_PATH, *, check_files: bool = True) -> Registry:
+    """Load and validate. Every problem is reported at once."""
+    path = Path(path)
+    if not path.is_file():
         raise RegistryError(f"registry not found: {path}")
-    raw = yaml.safe_load(Path(path).read_text()) or {}
-    devices: dict[str, Device] = {}
-    for entry in raw.get("devices") or []:
+    raw = yaml.safe_load(path.read_text()) or {}
+    devices, problems, seen = [], [], set()
+    for n, entry in enumerate(raw.get("devices") or [], start=1):
+        label = entry.get("id") or f"entry {n}"
         try:
             sources = [
-                Source(**{**s, "added": str(s["added"])})
+                Source(**{**s, "added": str(s.get("added", date.today()))})
                 for s in entry.get("sources") or []
             ]
             device = Device(**{**entry, "sources": sources})
-        except (TypeError, KeyError) as err:
-            raise RegistryError(
-                f"bad registry entry {entry.get('id')!r}: {err}"
-            ) from err
-        if device.id in devices:
-            raise RegistryError(f"duplicate device id {device.id!r}")
-        devices[device.id] = device
-    return devices
-
-
-def get_device(devices: dict[str, Device], device_id: str) -> Device:
-    try:
-        return devices[device_id]
-    except KeyError:
-        known = ", ".join(sorted(devices)) or "none"
-        raise RegistryError(f"unknown device {device_id!r} (known: {known})") from None
+        except TypeError as err:
+            problems.append(f"{label}: {err}")
+            continue
+        if device.id in seen:
+            problems.append(f"{device.id}: duplicate device id")
+        seen.add(device.id)
+        for s in device.sources:
+            if s.type not in SOURCE_TYPES:
+                problems.append(f"{device.id}: unknown source type {s.type!r}")
+            elif check_files and s.type == "pdf" and not Path(s.location).is_file():
+                problems.append(f"{device.id}: missing file {s.location}")
+        devices.append(device)
+    if problems:
+        raise RegistryError("registry problems:\n  " + "\n  ".join(problems))
+    return Registry(devices, path)

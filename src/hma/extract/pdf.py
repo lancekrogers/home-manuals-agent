@@ -2,7 +2,9 @@
 
 Pages whose text layer is (nearly) empty, such as scanned pages or manuals
 whose text is drawn as outlines like the Govee H60A1, are transcribed from the
-rendered page image by `transcribe`. Transcriptions are cached next to the
+rendered page image by `transcribe`. `vision=True` transcribes every page even
+when a text layer exists, for PDFs whose text layer is incomplete (the Sonos
+Roam 2 quick start keeps its labels but drops its setup steps; D008). Transcriptions are cached next to the
 image, per model, so re-ingesting does not call the model again.
 """
 
@@ -25,6 +27,7 @@ def extract_pdf(
     device_id: str,
     *,
     pages: str | None = None,
+    vision: bool = False,
     image_dir: Path = Path("data/pages"),
     transcribe: Callable[[Path], str] | None = None,
 ) -> list[PageRecord]:
@@ -47,7 +50,7 @@ def extract_pdf(
         if not image_path.exists():
             page.render(scale=RENDER_SCALE).to_pil().save(image_path)
         text = page.get_textpage().get_text_range().strip()
-        if len(text) < MIN_TEXT_CHARS and transcribe is not None:
+        if (vision or len(text) < MIN_TEXT_CHARS) and transcribe is not None:
             text = _cached(image_path, transcribe)
         records.append(
             PageRecord(

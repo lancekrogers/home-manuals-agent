@@ -30,9 +30,15 @@ def add_pdf_source(
     pages: str | None,
     image_dir: Path,
     transcribe,
+    vision: bool = False,
 ) -> tuple[IngestResult, list[PageRecord]]:
     records = extract_pdf(
-        path, device_id, pages=pages, image_dir=image_dir, transcribe=transcribe
+        path,
+        device_id,
+        pages=pages,
+        vision=vision,
+        image_dir=image_dir,
+        transcribe=transcribe,
     )
     if not records:
         raise ValueError(f"no pages extracted from {path}")

@@ -7,7 +7,7 @@ from functools import cache
 
 from hma.config import Settings, embeddings, load_settings, structured
 from hma.index import ManualIndex
-from hma.registry import load_registry
+from hma.registry import Registry, load_registry
 
 
 @cache
@@ -21,8 +21,13 @@ def index() -> ManualIndex:
     return ManualIndex(s.data_dir / "index", embeddings(s))
 
 
+def registry() -> Registry:
+    """Loaded fresh each call so devices added by add-source show up."""
+    return load_registry(check_files=False)
+
+
 def device_names() -> dict[str, str]:
-    return {d.id: d.name for d in load_registry().values()}
+    return {d.id: d.name for d in registry()}
 
 
 def qa_graph(checkpointer=None):

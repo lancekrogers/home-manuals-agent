@@ -12,7 +12,7 @@ import sys
 from pathlib import Path
 
 from hma.config import ConfigError
-from hma.registry import RegistryError, get_device, load_registry
+from hma.registry import RegistryError, load_registry
 
 
 def cmd_ask(args) -> int:
@@ -52,20 +52,23 @@ def cmd_add_source(args) -> int:
     from hma.app import index, settings, transcriber
     from hma.ingest.pipeline import add_pdf_source
 
-    device = get_device(load_registry(), args.device)
+    device = load_registry(check_files=False).get(args.device)
     if args.source:
-        targets = [(args.source, args.pages)]
+        targets = [(args.source, args.pages, args.vision)]
     else:
-        targets = [(s.location, s.pages) for s in device.sources if s.type == "pdf"]
+        targets = [
+            (s.location, s.pages, s.vision) for s in device.sources if s.type == "pdf"
+        ]
         if not targets:
             print(f"{device.id} has no PDF sources in the registry", file=sys.stderr)
             return 1
-    for location, pages in targets:
+    for location, pages, vision in targets:
         result, _ = add_pdf_source(
             index(),
             device.id,
             Path(location),
             pages=pages,
+            vision=vision,
             image_dir=settings().data_dir / "pages",
             transcribe=transcriber(),
         )
@@ -92,6 +95,11 @@ def main(argv: list[str] | None = None) -> int:
         "source", nargs="?", help="PDF path (default: the device's registry sources)"
     )
     add.add_argument("--pages", default=None, help='page range, e.g. "3-7"')
+    add.add_argument(
+        "--vision",
+        action="store_true",
+        help="transcribe page images even if text exists",
+    )
     add.set_defaults(func=cmd_add_source)
 
     args = parser.parse_args(argv)
