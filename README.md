@@ -26,7 +26,7 @@ just ask "The Roam won't pair with my phone" --trace   # asks which Roam, then a
 just ask "Where is the USB-C port on the Roam 2?" --open   # answers from the diagram, opens it
 just studio                                  # LangGraph Studio (qa and ingest graphs)
 just test                                    # unit tests: no models, no network
-just eval full                               # full experiment, 9 evaluators
+just eval full                               # full experiment, 10 evaluators
 ```
 
 ## How it works
@@ -136,6 +136,7 @@ ambiguous device, not in home, not in manual.
 | `citations` | code | Cited page text (looked up in the index) belongs to the device and supports the answer |
 | `diagram` | code | Returned the page image and cited the diagram page |
 | `trajectory` | code (agentevals) | Strict match of the node path, e.g. two rewrites then refuse |
+| `refusal_names_search` | code | Refusals name the queries they tried |
 | `correctness` | LLM judge (openevals) | Answer vs reference |
 | `groundedness` | LLM judge (openevals) | No claims beyond the retrieved text |
 | `retrieval_relevance` | LLM judge (openevals) | Retrieved text relates to the question |
@@ -145,7 +146,10 @@ Latest full run (`full-final-ec96fb5e`, 40 rows, local models): the code
 evaluators (must_include, device_resolution, refusal, citations, diagram) score
 1.00, trajectory 0.97, correctness 0.97, groundedness 0.95, retrieval relevance
 1.00. The two judge misses were checked against the manual pages and are judge errors; the
-trajectory miss is a real extra rewrite. Qwen led or tied Gemma as the answering model
+trajectory miss is a real extra rewrite. The run after the pairing changes
+(`present-008-a5fe464d`, 2026-12-01) repeats those numbers with the added
+`refusal_names_search` evaluator (0.83 over 6 rows; the miss is a "no manual"
+refusal that never rewrote — a calibration note for the pairing session). Qwen led or tied Gemma as the answering model
 on every code evaluator (`full-qwen3.8-v3` vs `full-gemma4-v3`; one Gemma miss was a since-fixed resolver crash).
 
 Known gap: in diagram answers, an extra unsupported detail isn't measured.
