@@ -46,6 +46,7 @@ filterwarnings = [
     # third-party noise from langsmith 0.16.3; project warnings still show
     "ignore:ast.Str is deprecated:DeprecationWarning:langsmith",
     "ignore:'upload_runs' parameter is in beta",
+    "ignore:SOCKS support in urllib3 requires",
 ]
 
 [dependency-groups]

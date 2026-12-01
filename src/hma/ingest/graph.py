@@ -1,8 +1,9 @@
 """add_source graph: validate -> route by source type -> extract -> index.
 
 START -> validate --error--> END
-                 --pdf----> extract_pdf -> index -> END
-                 --web/photo--> unsupported -> END   (wired in 005)
+                 --pdf----> extract_pdf ---\\
+                 --web----> extract_web ----> index -> END
+                 --photo--> extract_photo -/
 """
 
 from __future__ import annotations
@@ -15,6 +16,8 @@ from typing import TypedDict
 from langgraph.graph import END, START, StateGraph
 
 from hma.extract.pdf import extract_pdf
+from hma.extract.photo import extract_photos
+from hma.extract.web import extract_web
 from hma.records import PageRecord
 from hma.registry import RegistryError, Source, load_registry
 
@@ -22,7 +25,7 @@ from hma.registry import RegistryError, Source, load_registry
 class IngestState(TypedDict, total=False):
     device_id: str
     source_type: str  # pdf | web | photo
-    location: str
+    location: str  # PDF path, URL, or photo directory / comma-separated files
     pages: str | None
     vision: bool
     records: list[dict]  # PageRecord as dicts, so Studio can serialize state
@@ -39,8 +42,11 @@ def make_validate(registry_path: Path):
         kind = state.get("source_type", "pdf")
         if kind not in ("pdf", "web", "photo"):
             return {"error": f"unsupported source type {kind!r} (pdf, web or photo)"}
-        if kind == "pdf" and not Path(state["location"]).is_file():
-            return {"error": f"file not found: {state['location']}"}
+        location = state.get("location") or ""
+        if kind == "pdf" and not Path(location).is_file():
+            return {"error": f"file not found: {location}"}
+        if kind == "web" and not location.startswith(("http://", "https://")):
+            return {"error": f"not a web URL: {location}"}
         return {"error": None}
 
     return validate
@@ -49,29 +55,52 @@ def make_validate(registry_path: Path):
 def route(state: IngestState) -> str:
     if state.get("error"):
         return END
-    return {"pdf": "extract_pdf"}.get(state.get("source_type", "pdf"), "unsupported")
+    return f"extract_{state.get('source_type', 'pdf')}"
 
 
-def unsupported(state: IngestState) -> dict:
-    return {"error": f"{state['source_type']} sources are not supported yet"}
+def _extract_node(extract):
+    """Wrap an extractor: records go into state as dicts, failures into `error`."""
+
+    def node(state: IngestState) -> dict:
+        try:
+            records = extract(state)
+        except (ValueError, FileNotFoundError) as err:
+            return {"error": str(err)}
+        if not records:
+            return {"error": f"nothing extracted from {state['location']}"}
+        return {"records": [asdict(r) for r in records]}
+
+    return node
 
 
 def make_extract_pdf(image_dir: Path, transcribe):
-    def extract(state: IngestState) -> dict:
-        try:
-            records = extract_pdf(
-                state["location"],
-                state["device_id"],
-                pages=state.get("pages"),
-                vision=state.get("vision", False),
-                image_dir=image_dir,
-                transcribe=transcribe,
-            )
-        except (ValueError, FileNotFoundError) as err:
-            return {"error": str(err)}
-        return {"records": [asdict(r) for r in records]}
+    return _extract_node(
+        lambda s: extract_pdf(
+            s["location"],
+            s["device_id"],
+            pages=s.get("pages"),
+            vision=s.get("vision", False),
+            image_dir=image_dir,
+            transcribe=transcribe,
+        )
+    )
 
-    return extract
+
+def make_extract_web(snapshot_dir: Path, fetcher=None):
+    kwargs = {"fetcher": fetcher} if fetcher else {}
+    return _extract_node(
+        lambda s: extract_web(
+            s["location"], s["device_id"], snapshot_dir=snapshot_dir, **kwargs
+        )
+    )
+
+
+def make_extract_photo(image_dir: Path, transcribe):
+    return _extract_node(
+        lambda s: extract_photos(
+            s["location"], s["device_id"], image_dir=image_dir, transcribe=transcribe
+        )
+    )
 
 
 def route_after_extract(state: IngestState) -> str:
@@ -107,18 +136,27 @@ def make_index(index, registry_path: Path):
     return index_node
 
 
-def build_ingest_graph(index, *, registry_path: Path, image_dir: Path, transcribe):
+def build_ingest_graph(
+    index,
+    *,
+    registry_path: Path,
+    image_dir: Path,
+    transcribe,
+    snapshot_dir: Path | None = None,
+    fetcher=None,
+):
+    snapshot_dir = snapshot_dir or Path(image_dir).parent / "snapshots"
     builder = StateGraph(IngestState)
     builder.add_node("validate", make_validate(registry_path))
-    builder.add_node("unsupported", unsupported)
     builder.add_node("extract_pdf", make_extract_pdf(image_dir, transcribe))
+    builder.add_node("extract_web", make_extract_web(snapshot_dir, fetcher))
+    builder.add_node("extract_photo", make_extract_photo(image_dir, transcribe))
     builder.add_node("index", make_index(index, registry_path))
     builder.add_edge(START, "validate")
-    builder.add_conditional_edges(
-        "validate", route, ["extract_pdf", "unsupported", END]
-    )
-    builder.add_conditional_edges("extract_pdf", route_after_extract, ["index", END])
-    builder.add_edge("unsupported", END)
+    extractors = ["extract_pdf", "extract_web", "extract_photo"]
+    builder.add_conditional_edges("validate", route, [*extractors, END])
+    for node in extractors:
+        builder.add_conditional_edges(node, route_after_extract, ["index", END])
     builder.add_edge("index", END)
     return builder.compile()
 

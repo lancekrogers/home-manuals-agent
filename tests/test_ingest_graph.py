@@ -12,6 +12,10 @@ from hma.registry import load_registry
 from tests.pdf_fixture import make_pdf
 
 ROOT = Path(__file__).resolve().parents[1]
+WEB_HTML = (
+    "<html><body><article><h1>Roam</h1><p>Blinking blue means Bluetooth pairing mode, "
+    "and solid blue means a device is connected over Bluetooth.</p></article></body></html>"
+)
 
 
 class FakeTranscriber:
@@ -35,6 +39,7 @@ def setup(tmp_path):
         registry_path=registry,
         image_dir=tmp_path / "pages",
         transcribe=FakeTranscriber(),
+        fetcher=lambda url: WEB_HTML,
     )
     return graph, index, registry, pdf
 
@@ -69,8 +74,16 @@ def test_adds_pdf_and_records_source_once(setup):
             "unsupported source type",
         ),
         (
-            {"device_id": "sonos-roam", "source_type": "web", "location": "https://x"},
-            "not supported yet",
+            {"device_id": "sonos-roam", "source_type": "web", "location": "x.pdf"},
+            "not a web URL",
+        ),
+        (
+            {
+                "device_id": "sonos-roam",
+                "source_type": "photo",
+                "location": "no/such/dir",
+            },
+            "photo not found",
         ),
     ],
 )
@@ -87,3 +100,26 @@ def test_non_pdf_file_reports_error(setup, tmp_path):
     bad.write_text("not a pdf")
     out = add(graph, device_id="sonos-roam", location=str(bad))
     assert "not a PDF" in out["error"] and index.count() == 0
+
+
+def test_web_and_photo_routes_index_and_register(setup, tmp_path):
+    from PIL import Image
+
+    graph, _, registry, _ = setup
+    web = add(
+        graph,
+        device_id="sonos-roam",
+        source_type="web",
+        location="https://example.com/roam",
+    )
+    assert web["error"] is None and web["result"]["chunks"] >= 1
+    shots = tmp_path / "shots"
+    shots.mkdir()
+    Image.new("RGB", (30, 30), "white").save(shots / "IMG_1.jpg")
+    photo = add(graph, device_id="sonos-roam", source_type="photo", location=str(shots))
+    assert photo["error"] is None and photo["result"]["pages"] == 1
+    kinds = [
+        s.type
+        for s in load_registry(registry, check_files=False).get("sonos-roam").sources
+    ]
+    assert kinds == ["web", "photo"]

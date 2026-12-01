@@ -33,10 +33,15 @@ class VisionTranscriber:
         from langchain_core.messages import HumanMessage
 
         b64 = base64.b64encode(Path(image_path).read_bytes()).decode()
+        mime = (
+            "image/jpeg"
+            if Path(image_path).suffix.lower() in (".jpg", ".jpeg")
+            else "image/png"
+        )
         message = HumanMessage(
             content=[
                 {"type": "text", "text": PROMPT},
-                {"type": "image", "base64": b64, "mime_type": "image/png"},
+                {"type": "image", "base64": b64, "mime_type": mime},
             ]
         )
         text = self._model().invoke([message]).content
