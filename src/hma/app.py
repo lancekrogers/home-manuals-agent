@@ -30,15 +30,17 @@ def device_names() -> dict[str, str]:
     return {d.id: d.name for d in registry()}
 
 
-def qa_graph(checkpointer=None):
+def qa_graph(checkpointer=None, *, idx=None, reg=None):
+    """The question graph with the configured models. `idx` and `reg` override
+    the default index and registry (the ingestion eval uses a temp index)."""
     from hma.config import _chat
     from hma.qa.graph import build_graph
     from hma.qa.nodes import AnswerOut, GradeOut, resolver_schema
 
     s = settings()
-    reg = registry()
+    reg = reg or registry()
     return build_graph(
-        index(),
+        idx or index(),
         structured(s.chat_model, AnswerOut, include_raw=True),
         reg,
         grader_llm=structured(s.judge_model, GradeOut),
@@ -49,15 +51,16 @@ def qa_graph(checkpointer=None):
     )
 
 
-def ingest_graph():
+def ingest_graph(*, idx=None, registry_path=None):
+    """The add_source graph. `idx` and `registry_path` override the defaults."""
     from hma.extract.diagrams import DiagramDescriber
     from hma.ingest.graph import build_ingest_graph
     from hma.registry import DEFAULT_PATH
 
     s = settings()
     return build_ingest_graph(
-        index(),
-        registry_path=DEFAULT_PATH,
+        idx or index(),
+        registry_path=registry_path or DEFAULT_PATH,
         image_dir=s.data_dir / "pages",
         transcribe=transcriber(),
         describe=DiagramDescriber(s.vision_model),

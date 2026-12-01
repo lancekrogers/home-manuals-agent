@@ -15,11 +15,8 @@ from evals.dataset import load_rows
 from evals.evaluators import must_include
 from evals.target import run_qa
 from hma import app
-from hma.config import _chat, embeddings, structured
+from hma.config import embeddings
 from hma.index import ManualIndex
-from hma.ingest.graph import build_ingest_graph
-from hma.qa.graph import build_graph
-from hma.qa.nodes import AnswerOut, GradeOut
 from hma.registry import load_registry
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -38,12 +35,9 @@ def fresh(tmp_path_factory):
     shutil.copy(ROOT / "registry" / "home.yaml", registry_path)
     s = app.settings()
     index = ManualIndex(tmp / "index", embeddings(s))
-    ingest = build_ingest_graph(
-        index,
-        registry_path=registry_path,
-        image_dir=s.data_dir / "pages",
-        transcribe=app.transcriber(),
-    )
+    ingest = app.ingest_graph(
+        idx=index, registry_path=registry_path
+    )  # same wiring as the CLI
     source = load_registry(registry_path, check_files=False).get(DEVICE).sources[0]
     state = {
         "device_id": DEVICE,
@@ -55,14 +49,7 @@ def fresh(tmp_path_factory):
     first = ingest.invoke(state)
     second = ingest.invoke(state)
     reg = load_registry(registry_path, check_files=False)
-    qa = build_graph(
-        index,
-        structured(s.chat_model, AnswerOut),
-        reg,
-        grader_llm=structured(s.judge_model, GradeOut),
-        rewrite_llm=_chat(s.chat_model),
-        checkpointer=InMemorySaver(),
-    )
+    qa = app.qa_graph(InMemorySaver(), idx=index, reg=reg)
     return {"first": first, "second": second, "index": index, "qa": qa}
 
 
@@ -81,4 +68,8 @@ def test_device_questions_answer_after_ingest(fresh, row):
     t.log_outputs({k: out[k] for k in ("answer", "device_id", "outcome", "citations")})
     assert out["device_id"] == DEVICE and out["outcome"] == "answered", out["answer"]
     result = must_include(out, row["outputs"])
-    assert result["score"] == 1, result["comment"]
+    assert result["score"] in (1, None), result["comment"]  # None: row has no terms
+    if row["outputs"].get("diagram_origin"):
+        assert out["diagram_image_path"], (
+            "diagram question answered without the diagram"
+        )
