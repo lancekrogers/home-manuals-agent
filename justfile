@@ -12,7 +12,7 @@ test:
 
 # Send one traced model call to LangSmith
 smoke:
-    uv run python -m hma.config
+    uv run python -m hma.config --smoke
 
 # Ask the agent a question
 ask q:
