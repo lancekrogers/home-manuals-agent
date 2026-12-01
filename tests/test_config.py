@@ -20,7 +20,7 @@ def without(*names):
 def test_missing_variables_are_all_named():
     with pytest.raises(ConfigError) as err:
         load_settings(without("LANGSMITH_API_KEY", "HMA_EMBED_MODEL"))
-    assert str(err.value) == "missing: LANGSMITH_API_KEY, HMA_EMBED_MODEL"
+    assert str(err.value) == "missing: HMA_EMBED_MODEL, LANGSMITH_API_KEY"
 
 
 def test_empty_value_counts_as_missing():
@@ -57,6 +57,7 @@ def test_malformed_model_string_is_rejected(bad):
 
 def test_complete_env_loads():
     settings = load_settings(COMPLETE)
+    assert settings.langsmith is True
     assert settings.langsmith_project == "home-manuals-agent"
     assert settings.embed_model == "openai:text-embedding-3-small"
 
@@ -66,3 +67,19 @@ def test_ollama_chat_models_disable_thinking():
 
     assert chat_kwargs("ollama:qwen3.8:27b-mlx") == {"reasoning": False, "temperature": 0}
     assert chat_kwargs("openai:some-model") == {}
+
+
+@pytest.mark.parametrize("tracing", [None, "false", "False", ""])
+def test_langsmith_off_needs_no_langsmith_variables(tracing):
+    env = without("LANGSMITH_API_KEY", "LANGSMITH_PROJECT", "LANGSMITH_TRACING")
+    if tracing is not None:
+        env["LANGSMITH_TRACING"] = tracing
+    settings = load_settings(env)
+    assert settings.langsmith is False
+    assert settings.langsmith_project is None
+
+
+def test_langsmith_on_requires_key_and_project():
+    env = without("LANGSMITH_API_KEY", "LANGSMITH_PROJECT")
+    with pytest.raises(ConfigError, match="missing: LANGSMITH_API_KEY, LANGSMITH_PROJECT"):
+        load_settings(env)

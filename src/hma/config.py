@@ -5,6 +5,11 @@ Models are named as "provider:model" strings (for example
 integration. The provider key that must be set follows from those prefixes, so
 switching between local Ollama and a hosted API (D003) is an .env change plus
 `uv sync --extra <provider>`, not a code change.
+
+LangSmith is optional. With LANGSMITH_TRACING unset or false, nothing is sent
+to LangSmith: no traces, evals keep results local (`upload_runs=False`) and
+`@pytest.mark.langsmith` tests run without syncing (LANGSMITH_TEST_TRACKING=false).
+Setting LANGSMITH_TRACING=true requires LANGSMITH_API_KEY and LANGSMITH_PROJECT.
 """
 
 from __future__ import annotations
@@ -16,14 +21,8 @@ from dataclasses import dataclass
 
 from dotenv import load_dotenv
 
-BASE_REQUIRED = (
-    "LANGSMITH_API_KEY",
-    "LANGSMITH_TRACING",
-    "LANGSMITH_PROJECT",
-    "HMA_CHAT_MODEL",
-    "HMA_VISION_MODEL",
-    "HMA_EMBED_MODEL",
-)
+MODEL_VARS = ("HMA_CHAT_MODEL", "HMA_VISION_MODEL", "HMA_EMBED_MODEL")
+LANGSMITH_VARS = ("LANGSMITH_API_KEY", "LANGSMITH_PROJECT")
 
 # Provider prefix -> environment variable holding its key. None: no key needed.
 PROVIDER_KEYS: dict[str, str | None] = {
@@ -40,7 +39,8 @@ class ConfigError(RuntimeError):
 
 @dataclass(frozen=True)
 class Settings:
-    langsmith_project: str
+    langsmith: bool  # True: traces and eval results go to LangSmith
+    langsmith_project: str | None
     chat_model: str
     vision_model: str
     embed_model: str
@@ -57,24 +57,30 @@ def _provider(model: str, var: str) -> str:
     return provider
 
 
+def langsmith_enabled(env: Mapping[str, str]) -> bool:
+    return env.get("LANGSMITH_TRACING", "").strip().lower() == "true"
+
+
 def load_settings(env: Mapping[str, str] | None = None) -> Settings:
     """Read settings from `env`, or from the process environment plus .env."""
     if env is None:
         load_dotenv()
         env = os.environ
 
-    missing = [var for var in BASE_REQUIRED if not env.get(var)]
+    langsmith = langsmith_enabled(env)
+    required = MODEL_VARS + (LANGSMITH_VARS if langsmith else ())
+    missing = [var for var in required if not env.get(var)]
     if missing:
         raise ConfigError("missing: " + ", ".join(missing))
 
-    model_vars = ("HMA_CHAT_MODEL", "HMA_VISION_MODEL", "HMA_EMBED_MODEL")
-    keys = {PROVIDER_KEYS[_provider(env[var], var)] for var in model_vars}
+    keys = {PROVIDER_KEYS[_provider(env[var], var)] for var in MODEL_VARS}
     missing_keys = sorted(k for k in keys if k and not env.get(k))
     if missing_keys:
         raise ConfigError("missing: " + ", ".join(missing_keys))
 
     return Settings(
-        langsmith_project=env["LANGSMITH_PROJECT"],
+        langsmith=langsmith,
+        langsmith_project=env.get("LANGSMITH_PROJECT") if langsmith else None,
         chat_model=env["HMA_CHAT_MODEL"],
         vision_model=env["HMA_VISION_MODEL"],
         embed_model=env["HMA_EMBED_MODEL"],
@@ -132,7 +138,10 @@ def _smoke() -> int:
         return 1
     print(f"chat ({settings.chat_model}): {reply.content.strip()}")
     print(f"embeddings ({settings.embed_model}): {len(vector)} dimensions")
-    print(f"LangSmith project: {settings.langsmith_project}")
+    if settings.langsmith:
+        print(f"LangSmith: on, project {settings.langsmith_project}")
+    else:
+        print("LangSmith: off (offline mode; set LANGSMITH_TRACING=true and a key to turn on)")
     return 0
 
 
