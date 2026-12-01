@@ -59,3 +59,10 @@ def test_complete_env_loads():
     settings = load_settings(COMPLETE)
     assert settings.langsmith_project == "home-manuals-agent"
     assert settings.embed_model == "openai:text-embedding-3-small"
+
+
+def test_ollama_chat_models_disable_thinking():
+    from hma.config import chat_kwargs
+
+    assert chat_kwargs("ollama:qwen3.8:27b-mlx") == {"reasoning": False, "temperature": 0}
+    assert chat_kwargs("openai:some-model") == {}

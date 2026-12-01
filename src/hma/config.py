@@ -1,9 +1,10 @@
 """Settings and model factories.
 
-Models are named as "provider:model" strings (for example "openai:gpt-4.1-mini")
-so init_chat_model and init_embeddings pick the integration. The provider key
-that must be set follows from those prefixes, which keeps the provider choice
-(D003) in .env instead of in code.
+Models are named as "provider:model" strings (for example
+"ollama:qwen3.8:27b-mlx") so init_chat_model and init_embeddings pick the
+integration. The provider key that must be set follows from those prefixes, so
+switching between local Ollama and a hosted API (D003) is an .env change plus
+`uv sync --extra <provider>`, not a code change.
 """
 
 from __future__ import annotations
@@ -80,16 +81,30 @@ def load_settings(env: Mapping[str, str] | None = None) -> Settings:
     )
 
 
+def chat_kwargs(model: str) -> dict:
+    """Provider-specific options for chat models.
+
+    Ollama thinking models put <think> blocks inside the answer text unless
+    reasoning is set explicitly, which would break citation parsing, so it is
+    turned off. Temperature 0 keeps eval runs comparable.
+    """
+    if model.startswith("ollama:"):
+        return {"reasoning": False, "temperature": 0}
+    return {}
+
+
 def chat_model(settings: Settings | None = None):
     from langchain.chat_models import init_chat_model
 
-    return init_chat_model((settings or load_settings()).chat_model)
+    model = (settings or load_settings()).chat_model
+    return init_chat_model(model, **chat_kwargs(model))
 
 
 def vision_model(settings: Settings | None = None):
     from langchain.chat_models import init_chat_model
 
-    return init_chat_model((settings or load_settings()).vision_model)
+    model = (settings or load_settings()).vision_model
+    return init_chat_model(model, **chat_kwargs(model))
 
 
 def embeddings(settings: Settings | None = None):
@@ -104,8 +119,19 @@ def _smoke() -> int:
     except ConfigError as err:
         print(f"config error: {err}")
         return 1
-    reply = chat_model(settings).invoke("Reply with OK")
-    print(reply.content)
+    try:
+        reply = chat_model(settings).invoke("Reply with OK")
+        vector = embeddings(settings).embed_query("thermostat error E3")
+    except ImportError as err:
+        print(f"provider package missing: {err}\nInstall it with: uv sync --extra <provider>")
+        return 1
+    except Exception as err:  # connection refused, unknown model, bad key
+        print(f"model call failed ({type(err).__name__}): {err}")
+        if settings.chat_model.startswith("ollama:"):
+            print("Is Ollama running (ollama serve) and the model pulled (ollama list)?")
+        return 1
+    print(f"chat ({settings.chat_model}): {reply.content.strip()}")
+    print(f"embeddings ({settings.embed_model}): {len(vector)} dimensions")
     print(f"LangSmith project: {settings.langsmith_project}")
     return 0
 
