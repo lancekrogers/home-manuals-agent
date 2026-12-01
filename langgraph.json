@@ -4,7 +4,7 @@
   ],
   "graphs": {
     "qa": "./src/hma/qa/graph.py:make_graph",
-    "ingest": "./src/hma/ingest/graph.py:graph"
+    "ingest": "./src/hma/ingest/graph.py:make_graph"
   },
   "env": ".env"
 }

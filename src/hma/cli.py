@@ -9,7 +9,6 @@ from __future__ import annotations
 import argparse
 import json
 import sys
-from pathlib import Path
 
 from hma.config import ConfigError
 from hma.registry import RegistryError, load_registry
@@ -49,34 +48,37 @@ def _summarize(values) -> str:
 
 
 def cmd_add_source(args) -> int:
-    from hma.app import index, settings, transcriber
-    from hma.ingest.pipeline import add_pdf_source
+    from hma.app import ingest_graph
 
     device = load_registry(check_files=False).get(args.device)
     if args.source:
-        targets = [(args.source, args.pages, args.vision)]
+        kind = "web" if args.source.startswith(("http://", "https://")) else "pdf"
+        targets = [(kind, args.source, args.pages, args.vision)]
     else:
-        targets = [
-            (s.location, s.pages, s.vision) for s in device.sources if s.type == "pdf"
-        ]
+        targets = [(s.type, s.location, s.pages, s.vision) for s in device.sources]
         if not targets:
-            print(f"{device.id} has no PDF sources in the registry", file=sys.stderr)
+            print(f"{device.id} has no sources in the registry", file=sys.stderr)
             return 1
-    for location, pages, vision in targets:
-        result, _ = add_pdf_source(
-            index(),
-            device.id,
-            Path(location),
-            pages=pages,
-            vision=vision,
-            image_dir=settings().data_dir / "pages",
-            transcribe=transcriber(),
-        )
+    graph, status = ingest_graph(), 0
+    for kind, location, pages, vision in targets:
+        state = {
+            "device_id": device.id,
+            "source_type": kind,
+            "location": location,
+            "pages": pages,
+            "vision": vision,
+        }
+        out = graph.invoke(state)
+        if out.get("error"):
+            print(f"error: {location}: {out['error']}", file=sys.stderr)
+            status = 1
+            continue
+        r = out["result"]
         print(
-            f"{device.id}: {location} -> {result.pages} pages, {result.chunks} chunks "
-            f"(source {result.source_id}, replaced {result.replaced})"
+            f"{device.id}: {location} -> {r['pages']} pages, {r['chunks']} chunks "
+            f"(source {r['source_id']}, replaced {r['replaced']}, new source {r['new_source']})"
         )
-    return 0
+    return status
 
 
 def main(argv: list[str] | None = None) -> int:

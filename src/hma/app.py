@@ -40,6 +40,19 @@ def qa_graph(checkpointer=None):
     )
 
 
+def ingest_graph():
+    from hma.ingest.graph import build_ingest_graph
+    from hma.registry import DEFAULT_PATH
+
+    s = settings()
+    return build_ingest_graph(
+        index(),
+        registry_path=DEFAULT_PATH,
+        image_dir=s.data_dir / "pages",
+        transcribe=transcriber(),
+    )
+
+
 def transcriber():
     from hma.extract.vision import VisionTranscriber
 
