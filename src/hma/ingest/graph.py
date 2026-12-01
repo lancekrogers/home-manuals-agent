@@ -2,7 +2,7 @@
 
 START -> validate --error--> END
                  --pdf----> extract_pdf ---\\
-                 --web----> extract_web ----> index -> END
+                 --web----> extract_web ----> diagrams -> index -> END
                  --photo--> extract_photo -/
 """
 
@@ -15,6 +15,7 @@ from typing import TypedDict
 
 from langgraph.graph import END, START, StateGraph
 
+from hma.extract.diagrams import describe_diagrams
 from hma.extract.pdf import extract_pdf
 from hma.extract.photo import extract_photos
 from hma.extract.web import extract_web
@@ -104,7 +105,19 @@ def make_extract_photo(image_dir: Path, transcribe):
 
 
 def route_after_extract(state: IngestState) -> str:
-    return END if state.get("error") else "index"
+    return END if state.get("error") else "diagrams"
+
+
+def make_diagrams(describe):
+    """Flag and describe diagrams on page images (006). Web records pass through."""
+
+    def diagrams(state: IngestState) -> dict:
+        if describe is None:
+            return {}
+        records = [PageRecord(**r) for r in state["records"]]
+        return {"records": [asdict(r) for r in describe_diagrams(records, describe)]}
+
+    return diagrams
 
 
 def make_index(index, registry_path: Path):
@@ -144,6 +157,7 @@ def build_ingest_graph(
     transcribe,
     snapshot_dir: Path | None = None,
     fetcher=None,
+    describe=None,
 ):
     snapshot_dir = snapshot_dir or Path(image_dir).parent / "snapshots"
     builder = StateGraph(IngestState)
@@ -151,12 +165,14 @@ def build_ingest_graph(
     builder.add_node("extract_pdf", make_extract_pdf(image_dir, transcribe))
     builder.add_node("extract_web", make_extract_web(snapshot_dir, fetcher))
     builder.add_node("extract_photo", make_extract_photo(image_dir, transcribe))
+    builder.add_node("diagrams", make_diagrams(describe))
     builder.add_node("index", make_index(index, registry_path))
     builder.add_edge(START, "validate")
     extractors = ["extract_pdf", "extract_web", "extract_photo"]
     builder.add_conditional_edges("validate", route, [*extractors, END])
     for node in extractors:
-        builder.add_conditional_edges(node, route_after_extract, ["index", END])
+        builder.add_conditional_edges(node, route_after_extract, ["diagrams", END])
+    builder.add_edge("diagrams", "index")
     builder.add_edge("index", END)
     return builder.compile()
 

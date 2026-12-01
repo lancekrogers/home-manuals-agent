@@ -31,8 +31,12 @@ def chunk_text(text: str, limit: int = MAX_CHUNK_CHARS) -> list[str]:
 
 
 def to_documents(record: PageRecord) -> list[tuple[str, Document]]:
+    """Page text chunks, plus one chunk for the diagram description if any."""
     docs = []
-    for i, chunk in enumerate(chunk_text(record.text)):
+    chunks = chunk_text(record.text)
+    if record.has_diagram and record.diagram_description:
+        chunks.append(f"Diagram on this page: {record.diagram_description}")
+    for i, chunk in enumerate(chunks):
         metadata = {
             "device_id": record.device_id,
             "source_id": record.source_id,

@@ -151,3 +151,48 @@ def test_same_page_number_in_two_sources_is_cited_separately():
     assert [c["source_id"] for c in out["citations"]] == ["photo"]
     system = answer_llm.prompts[0][0][1]
     assert "[1] (m.pdf#p1) web text" in system and "[2] (m.pdf#p1) photo text" in system
+
+
+def diagram_doc_at(tmp_path, page=1):
+    from PIL import Image
+
+    image = tmp_path / f"p{page}.png"
+    Image.new("RGB", (10, 10), "white").save(image)
+    d = doc(page, "Diagram on this page: USB-C port below the Power button")
+    d.metadata.update(has_diagram=True, image_path=str(image))
+    return d
+
+
+def test_picture_question_goes_to_diagram_node_with_image(tmp_path):
+    from hma.qa.nodes import GradeOut
+
+    index = FakeIndex({"roam-2": [doc(2, "status lights"), diagram_doc_at(tmp_path)]})
+    vision = Scripted(answer("The USB-C port is below the Power button.", cited=(2,)))
+    graph = build_graph(
+        index,
+        Scripted(answer()),
+        registry(),
+        grader_llm=Scripted(
+            GradeOut(answers_question=True, reason="diagram", needs_diagram=True)
+        ),
+        rewrite_llm=Scripted("q"),
+        vision_llm=vision,
+        checkpointer=InMemorySaver(),
+    )
+    seen = nodes(graph, {"question": "Where is the USB-C port on the Roam 2?"})
+    assert seen[-1] == "diagram"
+    out = graph.invoke({"question": "Where is the USB-C port on the Roam 2?"}, config())
+    assert out["diagram_image_path"].endswith("p1.png")
+    assert [c["page_number"] for c in out["citations"]] == [1]
+    human = vision.prompts[0][1]
+    assert any(part.get("type") == "image" for part in human.content)
+
+
+def test_picture_question_without_diagram_page_uses_text_answer():
+    from hma.qa.nodes import GradeOut
+
+    graph, _ = make(
+        grader=Scripted(GradeOut(answers_question=True, reason="x", needs_diagram=True))
+    )
+    seen = nodes(graph, {"question": "Where is the port on the Roam 2?"})
+    assert seen[-1] == "answer"

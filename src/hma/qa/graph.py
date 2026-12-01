@@ -14,6 +14,7 @@ from langgraph.graph import END, START, StateGraph
 from hma.qa.nodes import (
     make_answer,
     make_clarify,
+    make_diagram,
     make_grade,
     make_not_in_home,
     make_refuse,
@@ -34,6 +35,7 @@ def build_graph(
     grader_llm,
     rewrite_llm,
     resolver_llm=None,
+    vision_llm=None,
     checkpointer=None,
 ):
     names = {d.id: d.name for d in registry}
@@ -45,6 +47,7 @@ def build_graph(
     builder.add_node("grade", make_grade(grader_llm, names))
     builder.add_node("rewrite", make_rewrite(rewrite_llm))
     builder.add_node("answer", make_answer(answer_llm, names))
+    builder.add_node("diagram", make_diagram(vision_llm or answer_llm, names))
     builder.add_node("refuse", make_refuse(names))
 
     builder.add_edge(START, "resolve_device")
@@ -54,10 +57,10 @@ def build_graph(
     builder.add_edge("clarify", "retrieve")
     builder.add_edge("retrieve", "grade")
     builder.add_conditional_edges(
-        "grade", route_after_grade, ["answer", "rewrite", "refuse"]
+        "grade", route_after_grade, ["answer", "diagram", "rewrite", "refuse"]
     )
     builder.add_edge("rewrite", "retrieve")
-    for terminal in ("answer", "refuse", "not_in_home"):
+    for terminal in ("answer", "diagram", "refuse", "not_in_home"):
         builder.add_edge(terminal, END)
     return builder.compile(checkpointer=checkpointer)
 

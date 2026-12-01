@@ -197,10 +197,16 @@ class GradeOut(BaseModel):
         description="True only if the excerpts contain the information needed to answer"
     )
     reason: str = Field(description="What is missing, or why the excerpts answer it")
+    needs_diagram: bool = Field(
+        default=False,
+        description="True if the answer depends on a picture: where parts are, layout, wiring",
+    )
 
 
 GRADE_PROMPT = """You check whether manual excerpts can answer a question about {device}.
 Answer true only if the excerpts state what is needed. Topic overlap is not enough.
+Set needs_diagram when the question is about where something is, how parts are laid
+out or connected, or what a labelled part is called.
 
 Question: {question}
 
@@ -230,9 +236,17 @@ def make_grade(grader_llm, device_names: dict[str, str]):
     return grade
 
 
+def diagram_doc(documents):
+    """The highest-ranked retrieved chunk from a page with a diagram, if any."""
+    return next((d for d in documents or [] if d.metadata.get("has_diagram")), None)
+
+
 def route_after_grade(state: QAState) -> str:
     if state["grade"]["answers_question"]:
-        return "answer"
+        wants_picture = state["grade"].get("needs_diagram")
+        return (
+            "diagram" if wants_picture and diagram_doc(state["documents"]) else "answer"
+        )
     if not state.get("documents") or state.get("retries", 0) >= MAX_RETRIES:
         return "refuse"
     return "rewrite"
@@ -286,3 +300,56 @@ def make_refuse(device_names: dict[str, str]):
         return {"answer": text, "citations": [], "outcome": "refused"}
 
     return refuse
+
+
+# --- diagram answers (006_02) -------------------------------------------------
+
+DIAGRAM_SYSTEM = """You answer a question about {device} using a manual page image and excerpts.
+Look at the diagram in the image: say where parts are and what they are labelled,
+using only what the image and excerpts show. If they don't show it, say so.
+In cited_excerpts, list the numbers of the excerpts you used.
+
+Excerpts:
+{context}"""
+
+
+def make_diagram(vision_llm, device_names: dict[str, str]):
+    """vision_llm: an image-capable chat model bound to AnswerOut."""
+
+    def diagram(state: QAState) -> dict:
+        import base64
+        from pathlib import Path
+
+        from langchain_core.messages import HumanMessage
+
+        docs = state["documents"]
+        page = diagram_doc(docs)
+        image = page.metadata["image_path"]
+        system = DIAGRAM_SYSTEM.format(
+            device=device_names.get(state["device_id"], state["device_id"]),
+            context=format_context(docs),
+        )
+        b64 = base64.b64encode(Path(image).read_bytes()).decode()
+        message = HumanMessage(
+            content=[
+                {"type": "text", "text": state["question"]},
+                {"type": "image", "base64": b64, "mime_type": "image/png"},
+            ]
+        )
+        out: AnswerOut = vision_llm.invoke([("system", system), message])
+        citations = citations_for(out.cited_excerpts, docs)
+        diagram_cite = Citation(
+            source_id=page.metadata["source_id"],
+            origin=page.metadata["origin"],
+            page_number=page.metadata["page_number"],
+        )
+        if diagram_cite not in citations:
+            citations.append(diagram_cite)  # the picture itself was a source
+        return {
+            "answer": out.answer,
+            "citations": citations,
+            "diagram_image_path": image,
+            "outcome": "answered",
+        }
+
+    return diagram

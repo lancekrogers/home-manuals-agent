@@ -44,11 +44,13 @@ def qa_graph(checkpointer=None):
         grader_llm=structured(s.judge_model, GradeOut),
         rewrite_llm=_chat(s.chat_model),
         resolver_llm=structured(s.chat_model, resolver_schema([d.id for d in reg])),
+        vision_llm=structured(s.vision_model, AnswerOut),
         checkpointer=checkpointer,
     )
 
 
 def ingest_graph():
+    from hma.extract.diagrams import DiagramDescriber
     from hma.ingest.graph import build_ingest_graph
     from hma.registry import DEFAULT_PATH
 
@@ -58,6 +60,7 @@ def ingest_graph():
         registry_path=DEFAULT_PATH,
         image_dir=s.data_dir / "pages",
         transcribe=transcriber(),
+        describe=DiagramDescriber(s.vision_model),
     )
 
 
