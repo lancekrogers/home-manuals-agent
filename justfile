@@ -11,6 +11,11 @@ setup:
 test:
     uv run pytest -q
 
+# Lint and check formatting
+lint:
+    uv run ruff check .
+    uv run ruff format --check .
+
 # Send one traced model call to LangSmith
 smoke:
     uv run python -m hma.config --smoke

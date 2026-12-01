@@ -129,24 +129,33 @@ def _smoke() -> int:
         reply = chat_model(settings).invoke("Reply with OK")
         vector = embeddings(settings).embed_query("thermostat error E3")
     except ImportError as err:
-        print(f"provider package missing: {err}\nInstall it with: uv sync --extra <provider>")
+        print(
+            f"provider package missing: {err}\nInstall it with: uv sync --extra <provider>"
+        )
         return 1
-    except Exception as err:  # connection refused, unknown model, bad key
+    except Exception as err:  # noqa: BLE001 - smoke reports any provider failure (refused, unknown model, bad key)
         print(f"model call failed ({type(err).__name__}): {err}")
-        if settings.chat_model.startswith("ollama:"):
-            print("Is Ollama running (ollama serve) and the model pulled (ollama list)?")
+        models = (settings.chat_model, settings.vision_model, settings.embed_model)
+        if any(m.startswith("ollama:") for m in models):
+            print(
+                "Is Ollama running (ollama serve) and the model pulled (ollama list)?"
+            )
         return 1
     print(f"chat ({settings.chat_model}): {reply.content.strip()}")
     print(f"embeddings ({settings.embed_model}): {len(vector)} dimensions")
     if settings.langsmith:
         print(f"LangSmith: on, project {settings.langsmith_project}")
     else:
-        print("LangSmith: off (offline mode; set LANGSMITH_TRACING=true and a key to turn on)")
+        print(
+            "LangSmith: off (offline mode; set LANGSMITH_TRACING=true and a key to turn on)"
+        )
     return 0
 
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(prog="python -m hma.config")
-    parser.add_argument("--smoke", action="store_true", help="send one traced model call")
+    parser.add_argument(
+        "--smoke", action="store_true", help="send one traced model call"
+    )
     args = parser.parse_args()
     raise SystemExit(_smoke() if args.smoke else (parser.print_help() or 0))

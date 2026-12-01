@@ -34,7 +34,10 @@ def test_provider_key_required_for_models_in_use():
 
 
 def test_mixed_providers_require_each_key():
-    env = {**without("OPENAI_API_KEY"), "HMA_VISION_MODEL": "anthropic:claude-sonnet-5-5"}
+    env = {
+        **without("OPENAI_API_KEY"),
+        "HMA_VISION_MODEL": "anthropic:claude-sonnet-5-5",
+    }
     with pytest.raises(ConfigError, match="missing: ANTHROPIC_API_KEY, OPENAI_API_KEY"):
         load_settings(env)
 
@@ -65,7 +68,10 @@ def test_complete_env_loads():
 def test_ollama_chat_models_disable_thinking():
     from hma.config import chat_kwargs
 
-    assert chat_kwargs("ollama:qwen3.8:27b-mlx") == {"reasoning": False, "temperature": 0}
+    assert chat_kwargs("ollama:qwen3.8:27b-mlx") == {
+        "reasoning": False,
+        "temperature": 0,
+    }
     assert chat_kwargs("openai:some-model") == {}
 
 
@@ -81,5 +87,7 @@ def test_langsmith_off_needs_no_langsmith_variables(tracing):
 
 def test_langsmith_on_requires_key_and_project():
     env = without("LANGSMITH_API_KEY", "LANGSMITH_PROJECT")
-    with pytest.raises(ConfigError, match="missing: LANGSMITH_API_KEY, LANGSMITH_PROJECT"):
+    with pytest.raises(
+        ConfigError, match="missing: LANGSMITH_API_KEY, LANGSMITH_PROJECT"
+    ):
         load_settings(env)
