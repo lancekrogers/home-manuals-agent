@@ -9,6 +9,7 @@ from __future__ import annotations
 import argparse
 import json
 import sys
+from pathlib import Path
 
 from hma.config import ConfigError
 from hma.registry import RegistryError, load_registry
@@ -89,7 +90,7 @@ def cmd_add_source(args) -> int:
 
     device = load_registry(check_files=False).get(args.device)
     if args.source:
-        kind = "web" if args.source.startswith(("http://", "https://")) else "pdf"
+        kind = args.type or source_kind(args.source)
         targets = [(kind, args.source, args.pages, args.vision)]
     else:
         targets = [(s.type, s.location, s.pages, s.vision) for s in device.sources]
@@ -118,6 +119,18 @@ def cmd_add_source(args) -> int:
     return status
 
 
+def source_kind(location: str) -> str:
+    """URL -> web; a folder or image files -> photo; anything else -> pdf."""
+    from hma.extract.photo import IMAGE_SUFFIXES
+
+    if location.startswith(("http://", "https://")):
+        return "web"
+    first = Path(location.split(",")[0].strip())
+    if first.is_dir() or first.suffix.lower() in IMAGE_SUFFIXES:
+        return "photo"
+    return "pdf"
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="hma")
     sub = parser.add_subparsers(dest="command", required=True)
@@ -133,13 +146,20 @@ def main(argv: list[str] | None = None) -> int:
     add = sub.add_parser("add-source", help="extract and index a device manual")
     add.add_argument("device")
     add.add_argument(
-        "source", nargs="?", help="PDF path (default: the device's registry sources)"
+        "source",
+        nargs="?",
+        help="PDF path, URL, or photo folder/files (default: the device's registry sources)",
     )
     add.add_argument("--pages", default=None, help='page range, e.g. "3-7"')
     add.add_argument(
         "--vision",
         action="store_true",
         help="transcribe page images even if text exists",
+    )
+    add.add_argument(
+        "--type",
+        choices=["pdf", "web", "photo"],
+        help="source type (default: inferred)",
     )
     add.set_defaults(func=cmd_add_source)
 

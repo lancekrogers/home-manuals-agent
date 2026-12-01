@@ -1,4 +1,4 @@
-from hma.cli import choose_device
+from hma.cli import choose_device, source_kind
 
 REQUEST = {
     "question": "Which device do you mean?",
@@ -29,3 +29,11 @@ def test_invalid_input_reprompts(capsys):
 def test_non_interactive_returns_none_and_says_how(capsys):
     assert choose_device(REQUEST, interactive=False) is None
     assert "--device" in capsys.readouterr().err
+
+
+def test_source_kind_inference(tmp_path):
+    (tmp_path / "shots").mkdir()
+    assert source_kind("https://sonos.com/guides/roam") == "web"
+    assert source_kind(str(tmp_path / "shots")) == "photo"
+    assert source_kind("a.jpg,b.jpg") == "photo"
+    assert source_kind("manuals/x/manual.pdf") == "pdf"
