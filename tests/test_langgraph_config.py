@@ -1,4 +1,4 @@
-"""langgraph.json must point at importable compiled graphs, or Studio fails to load."""
+"""langgraph.json must point at importable graphs or graph factories, or Studio fails to load."""
 
 import importlib.util
 import json
@@ -17,4 +17,7 @@ def test_graph_path_resolves_to_compiled_graph(name):
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
     graph = getattr(module, attr)
-    assert hasattr(graph, "invoke") and hasattr(graph, "get_graph")
+    if hasattr(graph, "invoke"):  # a compiled graph
+        assert hasattr(graph, "get_graph")
+    else:  # a factory, called by langgraph dev with settings from .env
+        assert callable(graph)

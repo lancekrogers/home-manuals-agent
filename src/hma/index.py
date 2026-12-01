@@ -1,1 +1,79 @@
-"""index module. See contracts.md."""
+"""Chroma index of manual chunks. Every search is filtered to one device (D002)."""
+
+from __future__ import annotations
+
+from pathlib import Path
+
+import chromadb
+from chromadb.config import Settings as ChromaSettings
+from langchain_chroma import Chroma
+from langchain_core.documents import Document
+
+from hma.records import PageRecord
+
+MAX_CHUNK_CHARS = 1500
+
+
+def chunk_text(text: str, limit: int = MAX_CHUNK_CHARS) -> list[str]:
+    """One chunk per page; long pages split on blank lines, keeping paragraphs whole."""
+    if len(text) <= limit:
+        return [text] if text.strip() else []
+    chunks, current = [], ""
+    for para in text.split("\n\n"):
+        if current and len(current) + len(para) + 2 > limit:
+            chunks.append(current)
+            current = para
+        else:
+            current = f"{current}\n\n{para}" if current else para
+    if current.strip():
+        chunks.append(current)
+    return chunks
+
+
+def to_documents(record: PageRecord) -> list[tuple[str, Document]]:
+    docs = []
+    for i, chunk in enumerate(chunk_text(record.text)):
+        metadata = {
+            "device_id": record.device_id,
+            "source_id": record.source_id,
+            "source_type": record.source_type,
+            "origin": record.origin,
+            "page_number": record.page_number,
+            "has_diagram": record.has_diagram,
+            "image_path": record.image_path or "",  # Chroma metadata cannot hold None
+            "chunk_index": i,
+        }
+        doc_id = f"{record.source_id}:{record.page_number}:{i}"
+        docs.append((doc_id, Document(page_content=chunk, metadata=metadata)))
+    return docs
+
+
+class ManualIndex:
+    def __init__(self, persist_dir: Path, embeddings, collection: str = "manuals"):
+        client = chromadb.PersistentClient(
+            path=str(persist_dir),
+            settings=ChromaSettings(anonymized_telemetry=False),
+        )
+        self.store = Chroma(
+            collection_name=collection, embedding_function=embeddings, client=client
+        )
+
+    def add_records(self, records: list[PageRecord]) -> int:
+        """Index records. Same ids overwrite, so re-adding a source never duplicates."""
+        pairs = [pair for record in records for pair in to_documents(record)]
+        if pairs:
+            ids, docs = zip(*pairs, strict=True)
+            self.store.add_documents(list(docs), ids=list(ids))
+        return len(pairs)
+
+    def delete_source(self, source_id: str) -> int:
+        ids = self.store.get(where={"source_id": source_id})["ids"]
+        if ids:
+            self.store.delete(ids=ids)
+        return len(ids)
+
+    def search(self, device_id: str, query: str, k: int = 4) -> list[Document]:
+        return self.store.similarity_search(query, k=k, filter={"device_id": device_id})
+
+    def count(self) -> int:
+        return len(self.store.get()["ids"])

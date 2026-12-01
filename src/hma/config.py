@@ -18,6 +18,7 @@ import argparse
 import os
 from collections.abc import Mapping
 from dataclasses import dataclass
+from pathlib import Path
 
 from dotenv import load_dotenv
 
@@ -50,6 +51,7 @@ class Settings:
     vision_model: str
     embed_model: str
     judge_model: str  # LLM-as-judge and retrieval grader; other family than chat
+    data_dir: Path = Path("data")  # index/, pages/, experiments/ (gitignored)
 
 
 def _provider(model: str, var: str) -> str:
@@ -91,6 +93,7 @@ def load_settings(env: Mapping[str, str] | None = None) -> Settings:
         vision_model=env["HMA_VISION_MODEL"],
         embed_model=env["HMA_EMBED_MODEL"],
         judge_model=env["HMA_JUDGE_MODEL"],
+        data_dir=Path(env.get("HMA_DATA_DIR") or "data"),
     )
 
 

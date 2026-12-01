@@ -1,11 +1,105 @@
-"""Command-line entry points: ask and add-source. Implemented in 003_03 and 004."""
+"""hma CLI.
 
+hma ask "question" --device govee-ceiling-light [--trace]
+hma add-source govee-ceiling-light [path] [--pages 3-7]
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
 import sys
+from pathlib import Path
+
+from hma.config import ConfigError
+from hma.registry import RegistryError, get_device, load_registry
 
 
-def main() -> int:
-    print("hma: not implemented yet", file=sys.stderr)
-    return 1
+def cmd_ask(args) -> int:
+    from hma.app import qa_graph
+
+    graph = qa_graph()
+    state = {"question": args.question, "device_id": args.device}
+    if args.trace:
+        final = dict(state)
+        for update in graph.stream(state, stream_mode="updates"):
+            for node, values in update.items():
+                print(f"[{node}] {_summarize(values)}")
+                final.update(values or {})
+    else:
+        final = graph.invoke(state)
+    print()
+    print(final.get("answer", ""))
+    for c in final.get("citations", []):
+        print(f"  source: {c['origin']} (page {c['page_number']})")
+    print(f"outcome: {final.get('outcome')}")
+    return 0
+
+
+def _summarize(values) -> str:
+    if not values:
+        return "{}"
+    out = {}
+    for key, value in values.items():
+        if key == "documents":
+            out[key] = [d.metadata["origin"] for d in value]
+        else:
+            out[key] = value
+    return json.dumps(out, default=str)[:400]
+
+
+def cmd_add_source(args) -> int:
+    from hma.app import index, settings, transcriber
+    from hma.ingest.pipeline import add_pdf_source
+
+    device = get_device(load_registry(), args.device)
+    if args.source:
+        targets = [(args.source, args.pages)]
+    else:
+        targets = [(s.location, s.pages) for s in device.sources if s.type == "pdf"]
+        if not targets:
+            print(f"{device.id} has no PDF sources in the registry", file=sys.stderr)
+            return 1
+    for location, pages in targets:
+        result, _ = add_pdf_source(
+            index(),
+            device.id,
+            Path(location),
+            pages=pages,
+            image_dir=settings().data_dir / "pages",
+            transcribe=transcriber(),
+        )
+        print(
+            f"{device.id}: {location} -> {result.pages} pages, {result.chunks} chunks "
+            f"(source {result.source_id}, replaced {result.replaced})"
+        )
+    return 0
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(prog="hma")
+    sub = parser.add_subparsers(dest="command", required=True)
+
+    ask = sub.add_parser("ask", help="ask a question about a device")
+    ask.add_argument("question")
+    ask.add_argument("--device", required=True, help="registry device id")
+    ask.add_argument("--trace", action="store_true", help="print each node's output")
+    ask.set_defaults(func=cmd_ask)
+
+    add = sub.add_parser("add-source", help="extract and index a device manual")
+    add.add_argument("device")
+    add.add_argument(
+        "source", nargs="?", help="PDF path (default: the device's registry sources)"
+    )
+    add.add_argument("--pages", default=None, help='page range, e.g. "3-7"')
+    add.set_defaults(func=cmd_add_source)
+
+    args = parser.parse_args(argv)
+    try:
+        return args.func(args)
+    except (ConfigError, RegistryError, FileNotFoundError, ValueError) as err:
+        print(f"error: {err}", file=sys.stderr)
+        return 1
 
 
 if __name__ == "__main__":

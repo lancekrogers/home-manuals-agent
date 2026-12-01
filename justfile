@@ -20,13 +20,13 @@ lint:
 smoke:
     uv run python -m hma.config --smoke
 
-# Ask the agent a question
-ask q:
-    uv run python -m hma.cli ask "{{q}}"
+# Ask the agent a question, e.g. just ask "Wi-Fi won't connect" --device govee-ceiling-light --trace
+ask q *flags:
+    uv run python -m hma.cli ask "{{q}}" {{flags}}
 
-# Add a manual source (PDF path, URL, or photo files) to a device
-add-source device src:
-    uv run python -m hma.cli add-source "{{device}}" "{{src}}"
+# Extract and index a device's manuals (all registry sources, or one path)
+add-source device *src:
+    uv run python -m hma.cli add-source "{{device}}" {{src}}
 
 # Baseline experiment on the thin-slice split
 eval-thin:

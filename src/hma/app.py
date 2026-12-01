@@ -1,0 +1,41 @@
+"""Wiring: build the index, models and graphs from settings. Used by the CLI,
+Studio (langgraph.json) and the eval target."""
+
+from __future__ import annotations
+
+from functools import cache
+
+from hma.config import Settings, embeddings, load_settings, structured
+from hma.index import ManualIndex
+from hma.registry import load_registry
+
+
+@cache
+def settings() -> Settings:
+    return load_settings()
+
+
+@cache
+def index() -> ManualIndex:
+    s = settings()
+    return ManualIndex(s.data_dir / "index", embeddings(s))
+
+
+def device_names() -> dict[str, str]:
+    return {d.id: d.name for d in load_registry().values()}
+
+
+def qa_graph(checkpointer=None):
+    from hma.qa.graph import build_graph
+    from hma.qa.nodes import AnswerOut
+
+    s = settings()
+    return build_graph(
+        index(), structured(s.chat_model, AnswerOut), device_names(), checkpointer
+    )
+
+
+def transcriber():
+    from hma.extract.vision import VisionTranscriber
+
+    return VisionTranscriber(settings().vision_model)
