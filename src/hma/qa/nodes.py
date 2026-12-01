@@ -305,8 +305,9 @@ def make_refuse(device_names: dict[str, str]):
 # --- diagram answers (006_02) -------------------------------------------------
 
 DIAGRAM_SYSTEM = """You answer a question about {device} using a manual page image and excerpts.
-Look at the diagram in the image: say where parts are and what they are labelled,
-using only what the image and excerpts show. If they don't show it, say so.
+Look at the diagram in the image and answer the user's question directly in one to
+three sentences: where the part is and what it is next to. Don't describe the page
+layout itself. Use only what the image and excerpts show; if they don't show it, say so.
 In cited_excerpts, list the numbers of the excerpts you used.
 
 Excerpts:
