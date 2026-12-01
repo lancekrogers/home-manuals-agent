@@ -258,3 +258,24 @@ def test_judges_skip_rows_they_cannot_score():
         )["score"]
         is None
     )
+
+
+def test_refusal_names_search():
+    from evals.evaluators import refusal_names_search
+
+    passed = refusal_names_search(
+        {"answer": "I don't have it. I searched for: x and y.", "outcome": "refused"},
+        {"outcome": "refused"},
+    )
+    assert passed["score"] == 1 and "searched" in passed["comment"]
+
+    failed = refusal_names_search(
+        {"answer": "refused without explanation", "outcome": "refused"},
+        {"outcome": "refused"},
+    )
+    assert failed["score"] == 0 and "doesn't say" in failed["comment"]
+
+    skipped = refusal_names_search(
+        {"answer": "ok", "outcome": "answered"}, {"outcome": "answered"}
+    )
+    assert skipped["score"] is None

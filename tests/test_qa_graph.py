@@ -11,7 +11,14 @@ from hma.qa.nodes import resolver_schema
 from tests.fakes import FAIL, PASS, FakeIndex, Scripted, answer, doc, registry
 
 
-def make(index=None, answer_llm=None, grader=None, rewrite=None, resolver=None):
+def make(
+    index=None,
+    answer_llm=None,
+    grader=None,
+    rewrite=None,
+    resolver=None,
+    max_retries: int = 2,
+):
     index = index or FakeIndex({"light-a": [doc(6, "Use 2.4GHz")], "roam-2": [doc(1)]})
     parts = {
         "index": index,
@@ -28,6 +35,7 @@ def make(index=None, answer_llm=None, grader=None, rewrite=None, resolver=None):
         rewrite_llm=parts["rewrite"],
         resolver_llm=resolver,
         checkpointer=InMemorySaver(),
+        max_retries=max_retries,
     )
     return graph, parts
 
@@ -103,14 +111,17 @@ def test_resolver_schema_rejects_unknown_ids():
         Schema(device_ids=["toaster"])
 
 
-def test_failed_grade_rewrites_exactly_twice_then_refuses():
-    graph, _ = make(grader=Scripted(FAIL))
+@pytest.mark.parametrize("max_retries", (1, 3))
+def test_failed_grade_rewrites_up_to_max_then_refuses(max_retries):
+    """The retry cap is configurable (pairing request: make retries configurable)."""
+    graph, _ = make(grader=Scripted(FAIL), max_retries=max_retries)
     seen = nodes(graph, {"question": "Roam 2 battery life?"})
-    assert seen.count("rewrite") == 2 and seen.count("retrieve") == 3
+    assert seen.count("rewrite") == max_retries
+    assert seen.count("retrieve") == max_retries + 1
     assert seen[-1] == "refuse"
     out = graph.invoke({"question": "Roam 2 battery life?"}, config())
     assert out["outcome"] == "refused" and out["citations"] == []
-    assert "status light meaning" in out["answer"]  # names what it searched for
+    assert "status light meaning" in out["answer"]
 
 
 def test_grade_passes_after_one_rewrite():

@@ -344,3 +344,26 @@ def trajectory(outputs: dict, reference_outputs: dict) -> dict:
         if result["score"]:
             return {"key": "trajectory", "score": 1, "comment": " -> ".join(steps)}
     return {"key": "trajectory", "score": 0, "comment": " -> ".join(steps)}
+
+
+def refusal_names_search(outputs: dict, reference_outputs: dict) -> dict:
+    """A refusal should name what the agent searched for.
+
+    Helps pairing spot when a refusal loses the list of queries tried.
+    """
+    expected = reference_outputs.get("outcome")
+    if expected != "refused":
+        return {
+            "key": "refusal_names_search",
+            "score": None,
+            "comment": "not a refusal",
+        }
+    answer = outputs.get("answer", "")
+    ok = "searched for" in answer.lower()
+    return {
+        "key": "refusal_names_search",
+        "score": int(ok),
+        "comment": "names what was searched"
+        if ok
+        else "refusal doesn't say what it searched for",
+    }

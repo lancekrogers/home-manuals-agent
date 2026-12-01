@@ -12,6 +12,7 @@ from __future__ import annotations
 from langgraph.graph import END, START, StateGraph
 
 from hma.qa.nodes import (
+    diagram_doc,
     make_answer,
     make_clarify,
     make_diagram,
@@ -21,7 +22,6 @@ from hma.qa.nodes import (
     make_resolve_device,
     make_retrieve,
     make_rewrite,
-    route_after_grade,
     route_after_resolve,
 )
 from hma.qa.state import QAState
@@ -37,6 +37,7 @@ def build_graph(
     resolver_llm=None,
     vision_llm=None,
     checkpointer=None,
+    max_retries: int = 2,
 ):
     names = {d.id: d.name for d in registry}
     builder = StateGraph(QAState)
@@ -59,8 +60,23 @@ def build_graph(
     )
     builder.add_edge("clarify", "retrieve")
     builder.add_edge("retrieve", "grade")
+
+    def route_after_grade(state):
+        if state["grade"]["answers_question"]:
+            wants_picture = state["grade"].get("needs_diagram")
+            return (
+                "diagram"
+                if wants_picture and diagram_doc(state["documents"])
+                else "answer"
+            )
+        if not state.get("documents") or state.get("retries", 0) >= max_retries:
+            return "refuse"
+        return "rewrite"
+
     builder.add_conditional_edges(
-        "grade", route_after_grade, ["answer", "diagram", "rewrite", "refuse"]
+        "grade",
+        route_after_grade,
+        ["answer", "diagram", "rewrite", "refuse"],
     )
     builder.add_edge("rewrite", "retrieve")
     for terminal in ("answer", "diagram", "refuse", "not_in_home"):

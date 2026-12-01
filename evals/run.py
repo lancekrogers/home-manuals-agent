@@ -23,6 +23,7 @@ from evals.evaluators import (
     groundedness,
     must_include,
     refusal,
+    refusal_names_search,
     retrieval_relevance,
     trajectory,
 )
@@ -38,6 +39,7 @@ EVALUATORS = [
     trajectory,
     groundedness,
     retrieval_relevance,
+    refusal_names_search,
 ]
 
 

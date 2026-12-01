@@ -14,8 +14,6 @@ from pydantic import BaseModel, Field, create_model
 
 from hma.qa.state import Citation, QAState
 
-MAX_RETRIES = 2
-
 ANSWER_SYSTEM = """You answer questions about one smart-home device: {device}.
 Use only the manual excerpts below. Each excerpt starts with its number and
 where it comes from, like [2] (H60A1.pdf#p6).
@@ -268,17 +266,6 @@ def make_grade(grader_llm, device_names: dict[str, str]):
 def diagram_doc(documents):
     """The highest-ranked retrieved chunk from a page with a diagram, if any."""
     return next((d for d in documents or [] if d.metadata.get("has_diagram")), None)
-
-
-def route_after_grade(state: QAState) -> str:
-    if state["grade"]["answers_question"]:
-        wants_picture = state["grade"].get("needs_diagram")
-        return (
-            "diagram" if wants_picture and diagram_doc(state["documents"]) else "answer"
-        )
-    if not state.get("documents") or state.get("retries", 0) >= MAX_RETRIES:
-        return "refuse"
-    return "rewrite"
 
 
 REWRITE_PROMPT = """Rewrite this question as a short search query for a product manual.
