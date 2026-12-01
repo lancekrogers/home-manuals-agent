@@ -238,3 +238,9 @@ def test_empty_reply_does_not_crash():
     graph, _ = make(answer_llm=Scripted({"parsed": None, "raw": None}))
     out = graph.invoke({"question": "Govee ceiling light?"}, config())
     assert out["outcome"] == "refused" and out["citations"] == []
+
+
+def test_resolver_without_tool_call_goes_to_not_in_home():
+    graph, parts = make(resolver=Scripted(None))
+    out = graph.invoke({"question": "the robot vacuum is stuck"}, config())
+    assert out["outcome"] == "not_in_home" and parts["index"].calls == []

@@ -169,7 +169,8 @@ def make_resolve_device(registry, resolver_llm=None):
                     ("human", state["question"]),
                 ]
             )
-            matches = list(dict.fromkeys(out.device_ids))
+            # a skipped tool call (seen with Gemma) means no device, not a crash
+            matches = list(dict.fromkeys(out.device_ids)) if out is not None else []
         if len(matches) == 1:
             return {"device_id": matches[0], "candidates": []}
         return {"device_id": None, "candidates": matches}
