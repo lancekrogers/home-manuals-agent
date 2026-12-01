@@ -9,6 +9,7 @@ COMPLETE = {
     "HMA_CHAT_MODEL": "openai:gpt-4.1-mini",
     "HMA_VISION_MODEL": "openai:gpt-4.1",
     "HMA_EMBED_MODEL": "openai:text-embedding-3-small",
+    "HMA_JUDGE_MODEL": "openai:gpt-judge",
     "OPENAI_API_KEY": "sk-test",
 }
 
@@ -48,6 +49,7 @@ def test_local_provider_needs_no_key():
         "HMA_CHAT_MODEL": "ollama:qwen3:8b",
         "HMA_VISION_MODEL": "ollama:qwen2.5vl",
         "HMA_EMBED_MODEL": "ollama:nomic-embed-text",
+        "HMA_JUDGE_MODEL": "ollama:gemma4:26b-mlx",
     }
     assert load_settings(env).chat_model == "ollama:qwen3:8b"
 
@@ -91,3 +93,10 @@ def test_langsmith_on_requires_key_and_project():
         ConfigError, match="missing: LANGSMITH_API_KEY, LANGSMITH_PROJECT"
     ):
         load_settings(env)
+
+
+def test_ollama_structured_output_uses_tool_calling():
+    from hma.config import structured_kwargs
+
+    assert structured_kwargs("ollama:gemma4:26b-mlx") == {"method": "function_calling"}
+    assert structured_kwargs("openai:some-model") == {}

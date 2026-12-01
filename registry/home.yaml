@@ -1,1 +1,22 @@
-devices: []
+# Device registry. Contract: festival 002_PLAN/plan/contracts.md "Registry".
+devices:
+  - id: govee-ceiling-light
+    name: Govee ceiling light
+    aliases: [ceiling light, govee light, govee ceiling light, govee]
+    room: null  # unknown; Lance to fill in
+    type: light
+    manufacturer: Govee
+    model: H60A1  # assumed from "govee bluetooth hardwired lights"; Lance to confirm (D007)
+    sources:
+      - type: pdf
+        location: manuals/govee-ceiling-light/H60A1.pdf
+        pages: "3-7"
+        added: 2026-12-01
+  - id: hue-bridge
+    name: Philips Hue Bridge
+    aliases: [hue, hue bridge, philips hue, bridge]
+    room: null
+    type: lighting hub
+    manufacturer: Philips Hue (Signify)
+    model: BSB002  # confirmed from the bridge's /api/0/config on 2026-12-01
+    sources: []    # Hue publishes support web pages, not a text PDF; added in 005_02 (web)

@@ -21,7 +21,7 @@ from dataclasses import dataclass
 
 from dotenv import load_dotenv
 
-MODEL_VARS = ("HMA_CHAT_MODEL", "HMA_VISION_MODEL", "HMA_EMBED_MODEL")
+MODEL_VARS = ("HMA_CHAT_MODEL", "HMA_VISION_MODEL", "HMA_EMBED_MODEL", "HMA_JUDGE_MODEL")
 LANGSMITH_VARS = ("LANGSMITH_API_KEY", "LANGSMITH_PROJECT")
 
 # Provider prefix -> environment variable holding its key. None: no key needed.
@@ -44,6 +44,7 @@ class Settings:
     chat_model: str
     vision_model: str
     embed_model: str
+    judge_model: str  # LLM-as-judge and retrieval grader; other family than chat
 
 
 def _provider(model: str, var: str) -> str:
@@ -84,6 +85,7 @@ def load_settings(env: Mapping[str, str] | None = None) -> Settings:
         chat_model=env["HMA_CHAT_MODEL"],
         vision_model=env["HMA_VISION_MODEL"],
         embed_model=env["HMA_EMBED_MODEL"],
+        judge_model=env["HMA_JUDGE_MODEL"],
     )
 
 
@@ -99,18 +101,34 @@ def chat_kwargs(model: str) -> dict:
     return {}
 
 
-def chat_model(settings: Settings | None = None):
+def structured_kwargs(model: str) -> dict:
+    """with_structured_output options. Ollama uses tool calling (D007 item 8)."""
+    if model.startswith("ollama:"):
+        return {"method": "function_calling"}
+    return {}
+
+
+def _chat(model: str):
     from langchain.chat_models import init_chat_model
 
-    model = (settings or load_settings()).chat_model
     return init_chat_model(model, **chat_kwargs(model))
+
+
+def structured(model: str, schema):
+    """A chat model that returns `schema` (a pydantic class or JSON schema)."""
+    return _chat(model).with_structured_output(schema, **structured_kwargs(model))
+
+
+def judge_model(settings: Settings | None = None):
+    return _chat((settings or load_settings()).judge_model)
+
+
+def chat_model(settings: Settings | None = None):
+    return _chat((settings or load_settings()).chat_model)
 
 
 def vision_model(settings: Settings | None = None):
-    from langchain.chat_models import init_chat_model
-
-    model = (settings or load_settings()).vision_model
-    return init_chat_model(model, **chat_kwargs(model))
+    return _chat((settings or load_settings()).vision_model)
 
 
 def embeddings(settings: Settings | None = None):
@@ -135,7 +153,12 @@ def _smoke() -> int:
         return 1
     except Exception as err:  # noqa: BLE001 - smoke reports any provider failure (refused, unknown model, bad key)
         print(f"model call failed ({type(err).__name__}): {err}")
-        models = (settings.chat_model, settings.vision_model, settings.embed_model)
+        models = (
+            settings.chat_model,
+            settings.vision_model,
+            settings.embed_model,
+            settings.judge_model,
+        )
         if any(m.startswith("ollama:") for m in models):
             print(
                 "Is Ollama running (ollama serve) and the model pulled (ollama list)?"
