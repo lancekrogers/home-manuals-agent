@@ -1,6 +1,6 @@
 # home-manuals-agent
 
-[![Built with Festival](https://img.shields.io/badge/built%20with-Festival-2ea44f)](https://github.com/Obedience-Corp/fest)
+[![Built with Festival](https://img.shields.io/badge/built%20with-Festival-2ea44f)](https://github.com/Obedience-Corp/festival)
 ![tests](https://img.shields.io/badge/tests-311%20passing-brightgreen)
 [![Python](https://img.shields.io/badge/python-3.13-3776AB)](https://www.python.org)
 [![evals](https://img.shields.io/badge/evals-40%20rows%20%C2%B7%2010%20evaluators-1f6feb)](#evals)
