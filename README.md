@@ -1,66 +1,127 @@
 # home-manuals-agent
 
-A LangGraph agent that answers troubleshooting questions about the devices in
-one smart home, from each device's own manuals. Manuals come in whatever form
-they exist in: PDF (including image-only PDFs), support web pages, or photos of
-a paper insert. Every answer cites its source and page. When the answer
-depends on a diagram, the agent answers from the page image and returns it.
+**Troubleshooting answers from your devices' own manuals — cited to the page,
+and honest when the manual is silent.**
 
-It is built around the questions a real home raises: *which* light? (it asks),
-a device that isn't registered (it says so), and a question the manual doesn't
-cover (it refuses instead of guessing).
+A LangGraph agent for one smart home. Manuals come in whatever form they
+exist in — PDFs (including image-only scans), support web pages, and photos
+of a paper insert — and the agent answers strictly from them:
 
-Models run locally on Ollama by default (no API cost). LangSmith evals run
-offline until a key is added (see [Configuration](#configuration)).
+- **Every answer cites its source and page**, limited to excerpts that were
+  actually retrieved.
+- **When the answer depends on a diagram**, it answers from the page image
+  and hands you the image.
+- **The three cases a real home raises**: several devices match → it asks
+  which one; nothing is registered → it says so; the manual doesn't cover it
+  → it refuses instead of guessing.
+- **Local by default** — Ollama models, no API cost. LangSmith stays offline
+  until a key is added ([Configuration](#configuration)).
+
+## See it in action
+
+A real session, local models:
+
+```text
+$ just ask "The Roam won't pair with my phone"
+Which device do you mean?
+  1. Sonos Roam 2 (sonos-roam-2)
+  2. Sonos Roam (sonos-roam)
+Number: 1
+
+To pair Sonos Roam 2 with your phone via Bluetooth:
+
+1. Press and hold the Bluetooth button on the back of Roam 2 until the status
+   light turns blue (flashing blue means it's in Bluetooth pairing mode).
+2. On your phone, open your Bluetooth settings and connect to "Roam 2" from
+   the list of available devices.
+...
+  source: roam2.pdf#p1 (page 1)
+outcome: answered
+
+$ just ask "Is the Roam 2 waterproof?"
+The Sonos Roam 2 manual I have doesn't cover that. I searched for:
+Is the Roam 2 waterproof?; Roam 2 water resistance IP rating; Roam 2 waterproof
+rating.
+outcome: refused
+
+$ just ask "Where is the USB-C port on the Roam 2?" --open
+The USB-C port is on the back/side of the Sonos Roam 2, located at the bottom
+of the left edge, below the Power button and the Bluetooth button.
+  source: roam2.pdf#p1 (page 1)
+  diagram: data/pages/e2f52380bb7012e1/p1.png
+outcome: answered
+
+$ just ask "My thermostat shows E3"
+I couldn't find a registered device for that question ("My thermostat shows E3").
+This home has manuals for: light, lighting hub, portable speaker, speaker lamp.
+outcome: not_in_home
+```
+
+`--trace` prints each node's decision on the way
+(`[resolve_device] … [grade] …`); `--open` opens the returned diagram.
 
 ## Quick start
 
+Requires [`uv`](https://docs.astral.sh/uv/), [`just`](https://github.com/casey/just),
+and [Ollama](https://ollama.com) serving the models your `.env` names
+(`just smoke` verifies all of it).
+
 ```bash
-just setup                                   # uv sync; creates .env from .env.example
-just smoke                                   # one model call + embeddings
-# manuals/ and data/ are gitignored: fetch PDFs/photos per manuals/MANIFEST.md
-# (URL + sha256 for each), then ingest:
-just add-source govee-ceiling-light          # ingest every source in the registry for a device
-just add-source sonos-roam-2                 # the source the two questions below use
-just ask "The Roam won't pair with my phone" --trace   # asks which Roam, then answers
-just ask "Where is the USB-C port on the Roam 2?" --open   # answers from the diagram, opens it
-just studio                                  # LangGraph Studio (qa and ingest graphs)
-just test                                    # unit tests: no models, no network
-just eval full                               # full experiment, 10 evaluators
+just setup                                    # uv sync; creates .env from .env.example
+just smoke                                    # one model call + embeddings
+just add-source sonos-roam-2                  # ingest a device's manuals
+just ask "The Roam won't pair with my phone"  # ask it something
 ```
+
+| Command | What it does |
+|---|---|
+| `just setup` | Install dependencies and create `.env` from `.env.example` |
+| `just smoke` | One model call and an embedding — verifies Ollama and the models work |
+| `just add-source <device>` | Extract and index every manual source listed for a device in `registry/home.yaml` |
+| `just ask "<question>"` | Ask the agent: `--trace` shows each node's decision, `--open` opens the returned diagram, `--device <id>` skips device matching |
+| `just studio` | LangGraph Studio — the `qa` and `ingest` graphs |
+| `just test` | Unit tests — no models, no network |
+| `just eval full` | Full experiment — 40 rows, 10 evaluators ([Evals](#evals)) |
+
+> [!IMPORTANT]
+> `manuals/` and `data/` are gitignored — a fresh clone has no manuals. They
+> are the manufacturers' own free downloads: fetch the ones listed in
+> [`manuals/MANIFEST.md`](manuals/MANIFEST.md) (URL + sha256 per entry), then
+> `just add-source <device>`.
 
 ## How it works
 
 ### Question graph (`src/hma/qa/`)
 
 ```mermaid
-graph TD;
-	__start__([<p>__start__</p>]):::first
-	resolve_device(resolve_device)
-	clarify(clarify)
-	not_in_home(not_in_home)
-	retrieve(retrieve)
-	grade(grade)
-	rewrite(rewrite)
-	answer(answer)
-	diagram(diagram)
-	refuse(refuse)
-	__end__([<p>__end__</p>]):::last
-	__start__ --> resolve_device;
-	clarify --> retrieve;
-	grade -.-> answer;
-	grade -.-> diagram;
-	grade -.-> refuse;
-	grade -.-> rewrite;
-	resolve_device -.-> clarify;
-	resolve_device -.-> not_in_home;
-	resolve_device -.-> retrieve;
-	retrieve --> grade;
-	rewrite --> retrieve;
-	answer --> __end__;
-	diagram --> __end__;
-	not_in_home --> __end__;
-	refuse --> __end__;
+flowchart TD
+    S([start]) --> RD{"Resolve device"}
+    RD -->|"no match"| NIH["Not in this home"]
+    RD -->|"several match"| CL{"Which one?"}
+    RD -->|"one match"| RET["Retrieve pages<br/>for that device"]
+    CL -->|"user picks"| RET
+    RET --> GR{"Answers the question?"}
+    GR -->|"yes, needs a picture"| DIAG["Diagram answer<br/>+ page image"]
+    GR -->|"yes"| ANS["Answer + citations"]
+    GR -->|"no, try another query"| RW["Rewrite the query<br/>(max 2)"]
+    RW --> RET
+    GR -->|"no, nothing left to try"| REF["Refuse<br/>lists what it tried"]
+    ANS --> E([end])
+    DIAG --> E
+    REF --> E
+    NIH --> E
+
+    classDef ask fill:#fffbeb,stroke:#d97706,color:#78350f
+    classDef good fill:#ecfdf5,stroke:#059669,color:#065f46
+    classDef stop fill:#fef2f2,stroke:#dc2626,color:#7f1d1d
+    classDef rerun fill:#eff6ff,stroke:#2563eb,color:#1e3a8a
+    classDef plain fill:#f8fafc,stroke:#94a3b8,color:#334155
+
+    class RD,CL,GR ask
+    class ANS,DIAG good
+    class NIH,REF stop
+    class RW rerun
+    class RET plain
 ```
 
 | Node | What it does |
@@ -78,29 +139,29 @@ graph TD;
 ### Ingest graph (`src/hma/ingest/graph.py`)
 
 ```mermaid
-graph TD;
-	__start__([<p>__start__</p>]):::first
-	validate(validate)
-	extract_pdf(extract_pdf)
-	extract_web(extract_web)
-	extract_photo(extract_photo)
-	diagrams(diagrams)
-	index(index)
-	__end__([<p>__end__</p>]):::last
-	__start__ --> validate;
-	diagrams --> index;
-	extract_pdf -.-> __end__;
-	extract_pdf -.-> diagrams;
-	extract_photo -.-> __end__;
-	extract_photo -.-> diagrams;
-	extract_web -.-> __end__;
-	extract_web -.-> diagrams;
-	validate -.-> __end__;
-	validate -.-> extract_pdf;
-	validate -.-> extract_photo;
-	validate -.-> extract_web;
-	index --> __end__;
+flowchart TD
+    S([start]) --> V{"Validate"}
+    V -->|"error"| E([end])
+    V -->|"pdf"| PDF["extract_pdf<br/>text layer; vision if missing"]
+    V -->|"web"| WEB["extract_web<br/>main content, split by headings"]
+    V -->|"photo"| PHOTO["extract_photo<br/>EXIF rotate, transcribe"]
+    PDF -->|"ok"| DG["diagrams<br/>flag + describe page images"]
+    WEB -->|"ok"| DG
+    PHOTO -->|"ok"| DG
+    DG --> IX["index<br/>re-adding a source replaces it"]
+    IX --> E
+
+    classDef ask fill:#fffbeb,stroke:#d97706,color:#78350f
+    classDef good fill:#ecfdf5,stroke:#059669,color:#065f46
+    classDef plain fill:#f8fafc,stroke:#94a3b8,color:#334155
+
+    class V ask
+    class IX good
+    class PDF,WEB,PHOTO,DG plain
 ```
+
+Any error (unknown device, missing file, extraction failure) ends the run
+without indexing.
 
 - **PDF:** text layer; the vision model transcribes pages without one, or
   every page when a source sets `vision: true` because its text layer is
@@ -142,37 +203,47 @@ ambiguous device, not in home, not in manual.
 | `retrieval_relevance` | LLM judge (openevals) | Retrieved text relates to the question |
 | `extraction_line_recall` | code | Each extractor recovers the ground-truth lines (`evals/extraction/cases.yaml`) |
 
-Latest full run (`full-final-ec96fb5e`, 40 rows, local models): the code
-evaluators (must_include, device_resolution, refusal, citations, diagram) score
-1.00, trajectory 0.97, correctness 0.97, groundedness 0.95, retrieval relevance
-1.00. The two judge misses were checked against the manual pages and are judge errors; the
-trajectory miss is a real extra rewrite. The run after the pairing changes
-(`present-008-a5fe464d`, 2026-12-01) repeats those numbers with the added
-`refusal_names_search` evaluator (0.83 over 6 rows; the miss is a "no manual"
-refusal that never rewrote — a calibration note for the pairing session). Qwen led or tied Gemma as the answering model
-on every code evaluator (`full-qwen3.8-v3` vs `full-gemma4-v3`; one Gemma miss was a since-fixed resolver crash).
+`just eval full` runs the first ten; `extraction_line_recall` runs with
+`just eval-extraction`.
 
-Known gap: in diagram answers, an extra unsupported detail isn't measured.
-The groundedness judge can't see the page image, so it's switched off for
-image answers.
+### Results
 
-The judge model is a different model family from the answering model. On
-Ollama, structured output uses tool calling: the `json_schema` method hung
-on long prompts.
+Latest full run — `present-008-a5fe464d` (40 rows, local models, 2026-12-01):
 
-## Beyond one home
+| Evaluator | Score |
+|---|---|
+| `must_include`, `device_resolution`, `refusal`, `citations`, `diagram` | 1.00 |
+| `trajectory` | 0.97 |
+| `correctness` | 0.97 |
+| `groundedness` | 0.95 |
+| `retrieval_relevance` | 1.00 |
+| `refusal_names_search` | 0.83 (6 rows) |
 
-The same shape fits a fleet of field equipment, such as ATMs. Each site has
-its own mix of machine models, the documentation arrives as vendor PDFs,
-scanned bulletins and web pages, and a technician's question has to resolve to
-the machine actually at that site before any retrieval. The registry plays the
-site's asset inventory, clarify becomes "the lobby ATM or the drive-up one?",
-and not-in-home becomes "that model isn't deployed here".
+The earlier run `full-final-ec96fb5e` scored identically before
+`refusal_names_search` was added.
 
-### Online evals (not built)
+- The two judge misses are the same two rows in both runs — "How do I
+  skip to the next song" (groundedness) and "Which top button is the
+  microphone" (correctness). Their answers were checked against the manual
+  pages: judge errors, not agent errors. The `trajectory` miss is a real
+  extra rewrite.
+- The `refusal_names_search` miss is a "no manual" refusal that never
+  rewrote — the obvious calibration target.
+- Both runs recorded judge `TypeError`s (stored as `None`, excluded from the
+  averages): 8 in this run, all in `groundedness` and `retrieval_relevance`.
+- Qwen led or tied Gemma as the answering model on every code evaluator
+  (`full-qwen3.8-v3` vs `full-gemma4-v3`; one Gemma miss was a since-fixed
+  resolver crash).
+- The judge model is a different model family from the answering model. On
+  Ollama, structured output uses tool calling: the `json_schema` method hung
+  on long prompts.
+
+<details>
+<summary><b>Online evals — planned, not built</b></summary>
 
 The suite above is offline: known questions, reference answers. With real
 users you also want checks on runs nobody predicted:
+
 - Trace every run with the device, outcome and model as metadata.
 - Run the reference-free code checks on every run: `citations` (the cited
   page belongs to the resolved device) and `trajectory` (refusals took
@@ -185,6 +256,17 @@ users you also want checks on runs nobody predicted:
   (a missing or changed manual), or a new manual's extraction recall falls
   below 0.9.
 
+</details>
+
+## Beyond one home
+
+The same shape fits a fleet of field equipment, such as ATMs. Each site has
+its own mix of machine models, the documentation arrives as vendor PDFs,
+scanned bulletins and web pages, and a technician's question has to resolve to
+the machine actually at that site before any retrieval. The registry plays the
+site's asset inventory, clarify becomes "the lobby ATM or the drive-up one?",
+and not-in-home becomes "that model isn't deployed here".
+
 ## Known limits
 
 - The dataset is 40 rows over about 25 chunks, and its references were
@@ -196,8 +278,9 @@ users you also want checks on runs nobody predicted:
 - A web page without headings is one section, so its citations point at the
   page, not the exact passage. The original Roam's "flashing orange" question
   needs a rewrite because of it.
-- Diagram answers can add a detail the page doesn't support, and no evaluator
-  measures that (see Evals).
+- Diagram answers can add a detail the page doesn't support, and no
+  evaluator measures that. The groundedness judge can't see the page image,
+  so it's switched off for image answers.
 
 ## Configuration
 
@@ -231,7 +314,3 @@ evals/     dataset.jsonl, extraction/cases.yaml, target.py, evaluators.py,
 tests/     unit tests with fakes (no models, no network)
 manuals/   MANIFEST.md only; PDFs and photos stay local (gitignored)
 ```
-
-Manuals are the manufacturers' own free downloads (Govee CDN, sonos.com,
-philips-hue.com). They aren't committed; `manuals/MANIFEST.md` lists URLs and
-checksums.
