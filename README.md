@@ -1,5 +1,12 @@
 # home-manuals-agent
 
+[![Built with Festival](https://img.shields.io/badge/built%20with-Festival-2ea44f)](https://github.com/Obedience-Corp/fest)
+![tests](https://img.shields.io/badge/tests-311%20passing-brightgreen)
+[![Python](https://img.shields.io/badge/python-3.13-3776AB)](https://www.python.org)
+[![evals](https://img.shields.io/badge/evals-40%20rows%20%C2%B7%2010%20evaluators-1f6feb)](#evals)
+[![models](https://img.shields.io/badge/models-Ollama%20local-8957e5)](https://ollama.com)
+![LangSmith](https://img.shields.io/badge/LangSmith-offline-lightgrey)
+
 **Troubleshooting answers from your devices' own manuals — cited to the page,
 and honest when the manual is silent.**
 
@@ -19,7 +26,14 @@ of a paper insert — and the agent answers strictly from them:
 
 ## See it in action
 
-A real session, local models:
+Real `just ask` sessions on local models — clarify, answer with citations,
+refuse with the queries it tried, return the diagram, and report an
+unregistered device (4–19 s per question):
+
+![Terminal session: clarify, cited answer, refusal, diagram answer, not-in-home](docs/images/demo-session.png)
+
+<details>
+<summary><b>Raw transcript</b></summary>
 
 ```text
 $ just ask "The Roam won't pair with my phone"
@@ -57,6 +71,8 @@ This home has manuals for: light, lighting hub, portable speaker, speaker lamp.
 outcome: not_in_home
 ```
 
+</details>
+
 `--trace` prints each node's decision on the way
 (`[resolve_device] … [grade] …`); `--open` opens the returned diagram.
 
@@ -90,6 +106,48 @@ just ask "The Roam won't pair with my phone"  # ask it something
 > `just add-source <device>`.
 
 ## How it works
+
+```mermaid
+flowchart LR
+    subgraph sources["Manual sources"]
+        PDF["PDF manuals<br/>+ image-only scans"]
+        WEB["Web support<br/>pages"]
+        PHOTO["Photos of<br/>paper inserts"]
+    end
+
+    subgraph ing["Ingest graph"]
+        EX["extract → diagrams<br/>(vision model)"]
+    end
+
+    REG[("Registry<br/>devices + sources")]
+    IDX[("Chroma index<br/>per device")]
+
+    subgraph qag["Question graph"]
+        QA["resolve → retrieve → grade<br/>→ answer · diagram · refuse<br/>(judge model)"]
+    end
+
+    OUT(["Cited answer,<br/>diagram, or refusal"])
+
+    PDF --> EX
+    WEB --> EX
+    PHOTO --> EX
+    REG -->|"validate device + source"| EX
+    EX --> IDX
+    REG -->|"which devices exist"| QA
+    IDX -->|"pages for one device"| QA
+    QA --> OUT
+
+    style sources fill:#f8fafc,stroke:#cbd5e1,color:#475569
+    style ing fill:#f8fafc,stroke:#cbd5e1,color:#475569
+    style qag fill:#f8fafc,stroke:#cbd5e1,color:#475569
+    classDef store fill:#f0f9ff,stroke:#0284c7,color:#0c4a6e
+    classDef goal fill:#ecfdf5,stroke:#059669,color:#065f46
+    class REG,IDX store
+    class OUT goal
+```
+
+Every model call — vision, grading, answering — runs on Ollama locally by
+default (LangSmith off). The two graphs below are the moving parts:
 
 ### Question graph (`src/hma/qa/`)
 
@@ -210,14 +268,7 @@ ambiguous device, not in home, not in manual.
 
 Latest full run — `present-008-a5fe464d` (40 rows, local models, 2026-12-01):
 
-| Evaluator | Score |
-|---|---|
-| `must_include`, `device_resolution`, `refusal`, `citations`, `diagram` | 1.00 |
-| `trajectory` | 0.97 |
-| `correctness` | 0.97 |
-| `groundedness` | 0.95 |
-| `retrieval_relevance` | 1.00 |
-| `refusal_names_search` | 0.83 (6 rows) |
+![Score bars: all evaluators 0.95–1.00 except refusal_names_search at 0.83](docs/images/eval-scores.svg)
 
 The earlier run `full-final-ec96fb5e` scored identically before
 `refusal_names_search` was added.
@@ -263,9 +314,13 @@ users you also want checks on runs nobody predicted:
 The same shape fits a fleet of field equipment, such as ATMs. Each site has
 its own mix of machine models, the documentation arrives as vendor PDFs,
 scanned bulletins and web pages, and a technician's question has to resolve to
-the machine actually at that site before any retrieval. The registry plays the
-site's asset inventory, clarify becomes "the lobby ATM or the drive-up one?",
-and not-in-home becomes "that model isn't deployed here".
+the machine actually at that site before any retrieval:
+
+| One home | A fleet of ATMs |
+|---|---|
+| `registry/home.yaml` | The site's asset inventory |
+| “Which Roam do you mean?” | “The lobby ATM or the drive-up one?” |
+| *not in this home* | *that model isn't deployed here* |
 
 ## Known limits
 
@@ -312,5 +367,6 @@ src/hma/   config, records, registry, index, app (wiring), cli
 evals/     dataset.jsonl, extraction/cases.yaml, target.py, evaluators.py,
            run.py, extraction_quality.py, sync_dataset.py, test_*.py
 tests/     unit tests with fakes (no models, no network)
+docs/      graph diagram sources, README images
 manuals/   MANIFEST.md only; PDFs and photos stay local (gitignored)
 ```
