@@ -75,6 +75,50 @@ outcome: not_in_home
 `--trace` prints each node's decision on the way
 (`[resolve_device] … [grade] …`); `--open` opens the returned diagram.
 
+<details>
+<summary><b>A conversation with <code>just chat</code>, closed and reopened</b></summary>
+
+```text
+$ just chat --new --session bridge
+Session 'bridge'. Ask about a device. /new starts a fresh conversation, /quit leaves.
+> The third light on my Hue Bridge won't turn on. How do I fix it?
+  ... searching the Philips Hue Bridge manual
+
+The third light on your Philips Hue Bridge won't turn on if the Bridge isn't
+running the latest software. To fix it, update the Bridge's software:
+1. Go to Settings > Software update and follow the app's instructions to
+   update the Bridge's software (you may need to repeat this step).
+2. Once updated, the third light should turn on.
+...
+  source: https://www.philips-hue.com/en-us/support/article/why-isnt-the-third-light-on-my-bridge-on/000005#why-isn-t-the-third-light-on-my-bridge-on (page 1)
+  (Philips Hue Bridge, answered)
+> I did that and the third light is still off. Is there anything else to try?
+  ... searching the Philips Hue Bridge manual
+
+If the software update steps didn't solve the issue, the manual recommends
+contacting the Philips Hue support team for further assistance.
+  (Philips Hue Bridge, answered)
+> /quit
+
+$ just chat --session bridge
+Session 'bridge'. Ask about a device. /new starts a fresh conversation, /quit leaves.
+Continuing: 2 earlier questions, the last about the Philips Hue Bridge.
+> What do the other lights on it mean?
+  ... searching the Philips Hue Bridge manual
+
+The lights on the Philips Hue Bridge, from left to right, mean:
+1. Left light: Bridge is connected to power
+2. Middle light: Bridge is connected to the network (through a router or modem)
+3. Right light: Bridge is connected to the Hue internet services
+4. Round light around the button: Bridge is producing a Zigbee signal
+  (Philips Hue Bridge, answered)
+```
+
+The second question names no device, and the word "light" also fits two other
+devices in this home. The third comes from a new process.
+
+</details>
+
 ## 🚀 Quick start
 
 > [!NOTE]
@@ -108,6 +152,7 @@ The PDF and photo manuals have to be fetched first (see the note below).
 |---|---|
 | `just setup` | Install dependencies and create `.env` from `.env.example` |
 | `just smoke` | One model call and an embedding — verifies Ollama and the models work |
+| `just chat` | Several questions in one conversation, with follow-ups ("that didn't work, what next?"). The conversation is kept between runs; `--new` starts over, `--session <name>` keeps separate ones |
 | `just add-device <id> --name … --type … --manufacturer … --model …` | Register a device (`--alias`, `--room` optional). No YAML editing |
 | `just add-source <device> [source]` | Extract and index a manual: a PDF path, a URL (PDF or web page) or a folder of photos. Without a source, every source the registry lists for the device |
 | `just devices` | Every device, its sources, and whether each one is indexed |
@@ -118,7 +163,9 @@ The PDF and photo manuals have to be fetched first (see the note below).
 | `just studio` | LangGraph Studio — the `qa` and `ingest` graphs |
 | `just test` | Unit tests — no models, no network |
 | `just lint` | Ruff check and format check |
-| `just eval` | Full experiment — 40 rows, 10 evaluators ([Evals](#-evals)). Needs every device ingested. Exits 1 below the thresholds |
+| `just eval` | Full experiment — 71 rows, 10 evaluators ([Evals](#-evals)). Needs every device ingested; rows for a manual that exists only on another machine are set aside and named. Exits 1 below the thresholds |
+| `just eval-device <id>` | Only the rows for one device |
+| `just eval-category <name>` | Only the rows of one category, e.g. `follow-up` |
 | `just eval-compare <a> <b>` | Two experiments side by side: means, rows that flipped, verdicts lost to judge errors |
 | `just promote-ask` | Turn a question you asked into a draft dataset row |
 | `just eval-extraction` | Extraction recall per source. Needs the local manuals and their transcription caches |
@@ -239,12 +286,36 @@ flowchart TD
 | `resolve_device` | Matches the question against the device registry (names, models, aliases). A room a device is registered in narrows the match: "the speaker in the main bedroom" is the device registered there, not every speaker. Falls back to an LLM limited to the registry's ids, which is told each device's room. |
 | `clarify` | `interrupt()` with the candidates when more than one device matches. Resume with `Command(resume=device_id)`. |
 | `not_in_home` | No registered device matches. No retrieval. |
-| `retrieve` | Chroma search, always filtered to the resolved device. |
+| `retrieve` | Two rankings of the resolved device's chunks, merged: Chroma embedding search and BM25 keyword ranking. Another device's manual is never searched. |
 | `grade` | The judge model decides whether the excerpts answer the question, and whether the answer needs a picture. |
 | `rewrite` | Rewrites the search query from the grader's reason. At most 2 times. |
 | `answer` | Structured answer. Citations are limited to excerpts that were actually retrieved. |
 | `diagram` | Answers from the page image plus excerpts and returns the image path. |
 | `refuse` | Deterministic. Never invents an answer, and says what it searched for. |
+
+**Follow-up questions.** A thread can hold several questions. The nodes that
+end a turn (`answer`, `diagram`, `refuse`, `not_in_home`) append it to
+`history` (the last 4 turns, answers cut to 600 characters), and the next
+question reads it:
+
+- `resolve_device` starts every question clean, so a refused question's
+  retries and rewritten query can't leak into the next one.
+- A question that names no device continues with the previous turn's device,
+  and searches with the previous question in front of the new one ("what
+  next?" retrieves nothing by itself). The resolver LLM decides whether such a
+  question continues the conversation or is about something this home doesn't
+  have. A device named in the question always wins.
+- A word several devices share is the hard case: after a Hue Bridge answer,
+  "the third light is still off" matches both lights by the word "light". The
+  resolver LLM decides between the device under discussion and the others,
+  and the graph asks when it can't.
+- `grade`, `rewrite` and `answer` see the earlier turns about the same device.
+- No node was added, so a single question takes the same path and sees the
+  same prompts as before.
+
+`just chat` keeps its thread in SQLite (`data/chat/`), so a conversation
+survives closing the terminal, including a "which device do you mean?" that
+was never answered. `just ask` stays one-shot.
 
 ### 📥 Ingest graph (`src/hma/ingest/graph.py`)
 
@@ -299,12 +370,14 @@ text, extraction failure) ends the run without indexing.
 | 🔊 Sonos Roam | Web guide + photographed quick start (a stand-in photo) |
 | 📡 Philips Hue Bridge v2 | Support web page |
 | 💡 IKEA SYMFONISK table lamp | None. Questions about it are refused. |
+| 🪟 Graywind smart blinds (58509) | 46-page PDF whose text layer is corrupt: every page is read from its image. Local only (no download URL) |
 
 ## 🧪 Evals
 
 The suite lives in `evals/`. Its dataset (`evals/dataset.jsonl`) was written
 from the manual pages before the code it tests. Categories: troubleshooting, procedure, spec, diagram,
-ambiguous device, not in home, not in manual.
+ambiguous device, not in home, not in manual, follow-up (rows that carry
+earlier turns as `history`).
 
 | Evaluator | Kind | Checks |
 |---|---|---|
@@ -355,28 +428,62 @@ just eval-compare before after
 
 ### 📊 Results
 
-Latest full run — `present-008-a5fe464d` (40 rows, local models, 2026-12-01):
+Latest full run — `phase5-412f59d0` (71 rows, local models, 2026-12-03).
+`just eval` exits 1 on it: the long manual is below the thresholds, and the
+thresholds were left where the short manuals set them.
 
-![Score bars: all evaluators 0.95–1.00 except refusal_names_search at 0.83](docs/images/eval-scores.svg)
+| Rows | Count | Every check passes | What misses |
+|---|---|---|---|
+| The five short manuals (the original dataset) | 40 | 38 | The same two judge misses as every run before (below). Meets every threshold as a set |
+| Room questions | 2 | 2 | |
+| 46-page Graywind manual | 24 | 12 | See [docs/long-manual-results.md](docs/long-manual-results.md) |
+| Follow-up questions | 5 | 4, then 5 | One asked "which device?" over the word "light"; fixed, and all five pass in `followups-57602d49` |
 
-The earlier run `full-final-ec96fb5e` scored identically before
-`refusal_names_search` was added.
+Evaluator means on the long manual's 24 rows, where the misses are:
+`correctness` 0.77, `trajectory` 0.79, `groundedness` 0.83, `must_include`
+0.88, `citations` 0.89; `device_resolution`, `refusal` and
+`retrieval_relevance` 1.00. Its one diagram row fails.
 
-- The two judge misses are the same two rows in both runs — "How do I
-  skip to the next song" (groundedness) and "Which top button is the
-  microphone" (correctness). Their answers were checked against the manual
-  pages: judge errors, not agent errors. The `trajectory` miss is a real
-  extra rewrite.
-- The `refusal_names_search` miss is a "no manual" refusal that never
-  rewrote — the obvious calibration target.
-- Both runs recorded judge `TypeError`s (stored as `None`, excluded from the
-  averages): 8 in this run, all in `groundedness` and `retrieval_relevance`.
+What changed between runs, each measured with `just eval-compare`:
+
+| Run | Rows | Change | Effect |
+|---|---|---|---|
+| `present-008-a5fe464d` | 40 | baseline | 8 judge verdicts lost to errors |
+| `phase1-7009a9a1` | 40 | judge retry, thresholds | 0 flips; all 8 verdicts recovered |
+| `phase3-4475e86c` | 66 | room matching, Graywind rows added | 0 flips in the 40; 14 of 24 Graywind rows miss, 2 of them wrong refusals |
+| `phase4-cc01ccd6` | 66 | keyword search merged with the embedding search | 0 flips in the 40; 11 of 24 Graywind rows miss, no wrong refusals |
+| `phase5-412f59d0` | 71 | follow-ups, chat | 0 flips in the 40; 4 of 5 follow-up rows pass |
+
+Two of those lines need a caution:
+
+- Between `phase4` and `phase5` one Graywind row went from pass to fail with
+  no change to its code path (a shorter answer the judge called incomplete).
+  With local models at this size, one row either way is noise.
+- The keyword search made two Graywind answers worse while their scores got
+  better: "reset the motor" and "wake from sleep" now name the wrong control.
+  `correctness` passed both; `groundedness` caught them.
+
+![Score bars for the 40-row baseline: all evaluators 0.95–1.00 except refusal_names_search at 0.83](docs/images/eval-scores.svg)
+
+*The chart is the 40-row baseline `present-008-a5fe464d`, before any of the
+changes above.*
+
+- The two judge misses on the short manuals are the same two rows in every
+  run — "How do I skip to the next song" (groundedness) and "Which top button
+  is the microphone" (correctness). Their answers were checked against the
+  manual pages: judge errors, not agent errors.
+- A judge sometimes gives no verdict even after the retry: 2 of 150
+  verdicts in the latest run. They are listed by row at the end of the run
+  and left out of the averages.
 - Qwen led or tied Gemma as the answering model on every code evaluator
-  (`full-qwen3.8-v3` vs `full-gemma4-v3`; one Gemma miss was a since-fixed
-  resolver crash).
+  (`full-qwen3.8-v3` vs `full-gemma4-v3`, 40 rows; one Gemma miss was a
+  since-fixed resolver crash).
 - The judge model is a different model family from the answering model. On
   Ollama, structured output uses tool calling: the `json_schema` method hung
   on long prompts.
+- Time to an answer with the models already loaded, one run each: 5 to 9
+  seconds for a text answer, 18 for a diagram answer, 9 for a refusal after
+  two rewrites.
 
 <details>
 <summary><b>Online evals — planned, not built</b></summary>
@@ -413,16 +520,39 @@ the machine actually at that site before any retrieval:
 
 ## ⚠️ Known limits
 
-- The dataset is 40 rows over about 25 chunks. Its reference answers were
-  written and checked by the coding agent against the page images; no person
-  has reviewed them yet.
+- The reference answers were written and checked by the coding agent against
+  the page images; no person has reviewed them yet (`just review-sample`).
+- **Long manuals are not at the bar of the short ones.** On the 46-page
+  Graywind manual 11 of 24 rows still miss a check. Causes, rows and what was
+  tried are in [docs/long-manual-results.md](docs/long-manual-results.md).
+  The ones that matter most to a user:
+  - When a page only draws what to press ("Hold for 16s" under a picture of a
+    finger on a button), the transcription drops it and the answer can name
+    the wrong control.
+  - A procedure that runs over two pages is answered from the page that was
+    found.
+  - A question that shares no words or meaning with a short page doesn't find
+    it.
+- The Graywind manual has no download URL, so its rows run only where the PDF
+  was added. Elsewhere `just eval` sets them aside and says so.
+- The search variants were compared on the same questions they are scored on.
+- Rooms: only rooms a device is registered in are recognised. "The light in
+  the garage" still asks which light, because nothing is registered there.
+- Follow-ups: when a question uses only a word several devices share ("the
+  light"), the resolver model decides whether it still means the device under
+  discussion. When it can't tell, the chat asks which one, with that device
+  listed first.
+- `just chat` prints the answer in one piece. On Ollama the structured answer
+  arrives as a single tool call, so there is nothing to stream; the chat
+  prints what it is searching for while you wait.
+- `just chat` keeps every turn in `data/chat/threads.sqlite`; nothing prunes
+  it.
 - The photo source is a stand-in made from a rendered page
   (`scripts/make_photo_standin.py`); real photos of paper inserts (glare,
   curl, perspective) are untested.
 - The Govee model (H60A1) is assumed; the light didn't answer on the LAN.
 - A web page without headings is one section, so its citations point at the
-  page, not the exact passage. The original Roam's "flashing orange" question
-  needs a rewrite because of it.
+  page, not the exact passage.
 - Diagram answers can add a detail the page doesn't support, and no
   evaluator measures that. The groundedness judge can't see the page image,
   so it's switched off for image answers.
@@ -456,7 +586,7 @@ LANGSMITH_TEST_TRACKING=false
 ## 📂 Layout
 
 ```
-src/hma/   config, records, registry, index, manage, app (wiring), cli
+src/hma/   config, records, registry, index, manage, threads, app (wiring), cli
            extract/{pdf,web,photo,vision,diagrams}.py
            ingest/graph.py   qa/{state,nodes,graph}.py
 evals/     dataset.jsonl, thresholds.yaml, extraction/cases.yaml, target.py,
