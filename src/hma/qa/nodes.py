@@ -144,6 +144,7 @@ def coerce_answer(out) -> AnswerOut | None:
     plain text instead of calling the tool (Qwen did, deterministically, for
     "How long does the original Sonos Roam battery last?"), the text becomes
     the answer and its [n] markers become the cited excerpts.
+    Returns None when the text holds no answer.
     """
     if out is None or isinstance(out, AnswerOut):
         return out
@@ -154,7 +155,29 @@ def coerce_answer(out) -> AnswerOut | None:
     if not isinstance(text, str) or not text.strip():
         return None
     cited = [int(n) for n in re.findall(r"\[(\d+)\]", text)]
+
+    def listed(match: re.Match) -> str:
+        cited.extend(int(n) for n in re.findall(r"\d+", match.group(1)))
+        return ""
+
+    # The model sometimes writes the answer schema out as text: a "Cited
+    # excerpts:" line, <answer> and <cited_excerpts> tags, or a second copy of
+    # the answer as JSON in <answer-out>. Keep the numbers, drop the markup,
+    # and prefer what it tagged as the answer.
+    text = re.sub(
+        r"<cited_excerpts>(.*?)</cited_excerpts>",
+        listed,
+        text,
+        flags=re.DOTALL | re.IGNORECASE,
+    )
+    text = re.sub(r"(?im)^[ \t]*cited[ _]excerpts?:([ \t\d\[\],]*)$", listed, text)
+    text = re.sub(r"(?is)<answer-out>.*?</answer-out>|</?tool_call>", "", text)
+    tagged = re.search(r"<answer>(.*?)</answer>", text, flags=re.DOTALL | re.IGNORECASE)
+    if tagged and tagged.group(1).strip():
+        text = tagged.group(1)
     answer = re.sub(r"\s*\[\d+\]", "", text).strip()
+    if not answer:
+        return None
     return AnswerOut(answer=answer, cited_excerpts=list(dict.fromkeys(cited)))
 
 

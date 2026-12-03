@@ -250,6 +250,50 @@ def test_plain_text_reply_is_recovered_with_bracket_citations():
     assert [c["page_number"] for c in out["citations"]] == [6]
 
 
+@pytest.mark.parametrize(
+    ("reply", "answer", "cited"),
+    [
+        # both shapes came back from the vision model on the 46-page manual
+        (
+            "Hold the button for 16 seconds [1][2].\n\nCited excerpts: [1], [2]",
+            "Hold the button for 16 seconds.",
+            [1, 2],
+        ),
+        (
+            "The drawing shows two dimension lines.\n\n<answer>\nPut the brackets 5 "
+            + "inches from each end.\n</answer>\n<cited_excerpts>\n[1, 2]\n"
+            + "</cited_excerpts>",
+            "Put the brackets 5 inches from each end.",
+            [1, 2],
+        ),
+        ("Cited excerpts:", None, []),
+        (
+            "The brackets go 5 inches in from each end [1].\ncited_excerpts:",
+            "The brackets go 5 inches in from each end.",
+            [1],
+        ),
+        (
+            'Press the heart and down buttons [2].\n<answer-out>\n{"answer": "Press the '
+            + 'heart and down buttons", "cited_excerpts":}\n</answer-out>\n</tool_call>',
+            "Press the heart and down buttons.",
+            [2],
+        ),
+    ],
+)
+def test_plain_text_reply_loses_its_markup_and_keeps_its_citations(
+    reply, answer, cited
+):
+    from langchain_core.messages import AIMessage
+
+    from hma.qa.nodes import coerce_answer
+
+    out = coerce_answer({"parsed": None, "raw": AIMessage(content=reply)})
+    if answer is None:
+        assert out is None
+    else:
+        assert (out.answer, out.cited_excerpts) == (answer, cited)
+
+
 def test_empty_reply_does_not_crash():
     graph, _ = make(answer_llm=Scripted({"parsed": None, "raw": None}))
     out = graph.invoke({"question": "Govee ceiling light?"}, config())
