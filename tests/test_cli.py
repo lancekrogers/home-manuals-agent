@@ -40,7 +40,7 @@ def test_non_interactive_returns_none_and_says_how(capsys):
 
 def test_source_kind_inference(tmp_path):
     (tmp_path / "shots").mkdir()
-    assert source_kind("https://sonos.com/guides/roam") == "web"
+    assert source_kind("https://sonos.com/guides/roam") == "url"
     assert source_kind(str(tmp_path / "shots")) == "photo"
     assert source_kind("a.jpg,b.jpg") == "photo"
     assert source_kind("manuals/x/manual.pdf") == "pdf"
@@ -189,3 +189,48 @@ def test_promoted_question_is_a_draft_row_that_still_needs_review(project):
     assert row["metadata"]["category"] == "TODO"
     pinned = draft_row({**logged, "device_given": "hue-bridge"})
     assert pinned["inputs"]["device_id"] == "hue-bridge"
+
+
+def test_add_device_writes_the_registry(project, capsys):
+    from hma.registry import load_registry
+
+    code = main(
+        [
+            "add-device",
+            "graywind-blinds",
+            "--name",
+            "Graywind smart blinds",
+            "--type",
+            "blinds",
+            "--manufacturer",
+            "Graywind",
+            "--model",
+            "58509",
+            "--alias",
+            "blinds",
+            "--alias",
+            "shades",
+            "--room",
+            "Office",
+        ]
+    )
+    assert code == 0 and "just add-source graywind-blinds" in capsys.readouterr().out
+    added = load_registry(project / "registry" / "home.yaml", check_files=False).get(
+        "graywind-blinds"
+    )
+    assert added.aliases == ["blinds", "shades"] and added.room == "Office"
+
+
+def test_add_device_that_collides_exits_1_and_changes_nothing(project, capsys):
+    before = (project / "registry" / "home.yaml").read_text()
+    args = ["--name", "X", "--type", "hub", "--manufacturer", "M", "--model", "M1"]
+    assert main(["add-device", "hue-bridge", *args]) == 1
+    assert main(["add-device", "new-hub", *args, "--alias", "hue bridge"]) == 1
+    err = capsys.readouterr().err
+    assert "already exists" in err and "already means hue-bridge" in err
+    assert (project / "registry" / "home.yaml").read_text() == before
+
+
+def test_add_source_without_sources_says_how_to_add_one(project, capsys):
+    assert main(["add-source", "symfonisk-table-lamp"]) == 1
+    assert "just add-source symfonisk-table-lamp <PDF path" in capsys.readouterr().err

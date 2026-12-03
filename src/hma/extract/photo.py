@@ -3,6 +3,10 @@
 Photos are ordered by file name (natural order: IMG_2 before IMG_10), rotated
 upright from EXIF, saved as PNG under data/pages/<source_id>/, and transcribed
 by the vision model (cached per photo and model, like scanned PDF pages).
+
+iPhone photos are HEIC. Pillow can't read those without the optional
+pillow-heif decoder (`uv sync --extra heic`). It is optional because its
+wheels bundle libheif and libde265 (LGPL) and x265 (GPL).
 """
 
 from __future__ import annotations
@@ -13,10 +17,21 @@ from pathlib import Path
 
 from PIL import Image, ImageOps, UnidentifiedImageError
 
-from hma.extract.pdf import _cached
+from hma.extract.pdf import cached_transcription
 from hma.records import PageRecord, sha256_hex
 
-IMAGE_SUFFIXES = {".jpg", ".jpeg", ".png", ".webp", ".heic", ".tif", ".tiff"}
+HEIC_SUFFIXES = {".heic", ".heif"}
+IMAGE_SUFFIXES = {".jpg", ".jpeg", ".png", ".webp", ".tif", ".tiff"} | HEIC_SUFFIXES
+
+
+def heic_supported() -> bool:
+    """Register the HEIC decoder with Pillow if it is installed."""
+    try:
+        from pillow_heif import register_heif_opener
+    except ImportError:
+        return False
+    register_heif_opener()
+    return True
 
 
 def _natural(path: Path):
@@ -54,12 +69,17 @@ def extract_photos(
     for number, path in enumerate(paths, start=1):
         image_path = out_dir / f"p{number}.png"
         if not image_path.exists():
+            if path.suffix.lower() in HEIC_SUFFIXES and not heic_supported():
+                raise ValueError(
+                    f"{path.name} is HEIC, which needs the optional decoder: "
+                    "uv sync --extra heic"
+                )
             try:
                 with Image.open(path) as img:
                     ImageOps.exif_transpose(img).convert("RGB").save(image_path)
             except (UnidentifiedImageError, OSError) as err:
                 raise ValueError(f"unreadable photo {path}: {err}") from err
-        text = _cached(image_path, transcribe)
+        text = cached_transcription(image_path, transcribe)
         records.append(
             PageRecord(
                 source_id=source_id,
@@ -70,6 +90,7 @@ def extract_photos(
                 text=text,
                 content_hash=sha256_hex(text),
                 image_path=str(image_path),
+                transcribed=True,
             )
         )
     return records

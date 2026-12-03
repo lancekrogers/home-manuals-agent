@@ -7,6 +7,10 @@ text. Matching is on tokens, so "RGBWWW" does not count as "RGBWW". A line
 counts when its longest contiguous token run in the text covers at least 90%
 of the line. Runs offline: vision pages come from the transcription cache,
 web pages from the saved snapshot. A cache miss is reported, not filled.
+
+A PDF case with `vision: true`, or with `compare_text_layer: true` when the
+extractor decides by itself to transcribe the page, gets a second row scored
+on the raw text layer, so the table shows what transcription bought.
 """
 
 from __future__ import annotations
@@ -105,7 +109,12 @@ def load_cases() -> list[dict]:
 def report(vision_model: str, data_dir: Path) -> list[dict]:
     rows = []
     for case in load_cases():
-        modes = ["vision", "text_layer"] if case.get("vision") else ["default"]
+        if case.get("vision"):
+            modes = ["vision", "text_layer"]
+        elif case.get("compare_text_layer"):
+            modes = ["default", "text_layer"]
+        else:
+            modes = ["default"]
         for mode in modes:
             try:
                 text = extracted_text(

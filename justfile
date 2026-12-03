@@ -28,6 +28,27 @@ ask q *flags:
 add-source device *src:
     uv run python -m hma.cli add-source "{{device}}" {{src}}
 
+# Register a device, e.g. just add-device graywind-blinds --name "Graywind smart blinds" --type blinds --manufacturer Graywind --model 58509
+[positional-arguments]
+add-device *args:
+    uv run python -m hma.cli add-device "$@"
+
+# Registered devices, their sources and what is indexed
+devices:
+    uv run python -m hma.cli devices
+
+# Unregister a source and delete its chunks from the index
+remove-source device src:
+    uv run python -m hma.cli remove-source "{{device}}" "{{src}}"
+
+# Download the manual files the registry lists and this clone lacks
+fetch-manuals:
+    uv run python -m hma.cli fetch-manuals
+
+# Re-fetch a device's web sources and report whether they changed
+refresh device:
+    uv run python -m hma.cli refresh "{{device}}"
+
 # Baseline experiment on the thin-slice split (real models; minutes)
 eval-thin prefix="thin":
     uv run python -m evals.run --split thin --prefix {{prefix}}

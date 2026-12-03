@@ -29,6 +29,7 @@ class PageRecord:
     image_path: str | None = None
     has_diagram: bool = False
     diagram_description: str | None = None
+    transcribed: bool = False  # text read off the page image by the vision model
 
 
 def page_numbers(spec: str | None, page_count: int) -> list[int]:

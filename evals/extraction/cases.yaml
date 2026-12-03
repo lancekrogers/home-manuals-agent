@@ -131,3 +131,39 @@ cases:
       - "Right light: Bridge is connected to the Hue internet services"
       - "Round light around button: Bridge is producing a Zigbee signal"
       - The third light on the Bridge will not turn on if the Bridge is not running the latest software version.
+  # Graywind guide: the text layer exists but is corrupt (unmapped characters
+  # for every "f", missing button symbols), so the extractor transcribes these
+  # pages by itself. Lines that are only a button symbol ('Hold "<symbol>"
+  # for 6s') are left out: line recall can't score a symbol. The dataset rows
+  # for this manual check that answers name the right button.
+  - id: graywind-p6
+    device: graywind-blinds
+    type: pdf
+    location: manuals/graywind-blinds/Graywind Blinds Manual.pdf
+    page: 6
+    compare_text_layer: true
+    lines:
+      - Charger (Not included)
+      - Solar Panel (Optional)
+      - 1. Please fully charge the motor for more than 8 hours before the first use.
+      - 2. Once fully charged, it can be used for 3-6 months depending on the frequency of use.
+      - "Out of power: Orange Light Flashing"
+      - "Under Charging: Blue Light Flashing"
+      - "Fully Charged: Solid Blue"
+  - id: graywind-p39
+    device: graywind-blinds
+    type: pdf
+    location: manuals/graywind-blinds/Graywind Blinds Manual.pdf
+    page: 39
+    compare_text_layer: true
+    lines:
+      - HOW TO ADJUST RUNNING SPEED OF BLIND
+      - 1. Before adjusting running speed of blind, please make sure the top and bottom limit positions are already set.
+      - "2. Please ensure the remote is in setting mode before doing steps below:"
+      - Speed up
+      - Please move the blind to the top limit position before the setting.
+      - Blind jogs 1x
+      - Slow down
+      - Please move the blind to the bottom limit position before the setting.
+      - If motor doesn't jog, the max/min speed has already been reached.
+      - There are 3 kinds of speed available.

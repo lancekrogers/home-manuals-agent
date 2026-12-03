@@ -108,12 +108,19 @@ The PDF and photo manuals have to be fetched first (see the note below).
 |---|---|
 | `just setup` | Install dependencies and create `.env` from `.env.example` |
 | `just smoke` | One model call and an embedding — verifies Ollama and the models work |
-| `just add-source <device>` | Extract and index every manual source listed for a device in `registry/home.yaml` |
+| `just add-device <id> --name … --type … --manufacturer … --model …` | Register a device (`--alias`, `--room` optional). No YAML editing |
+| `just add-source <device> [source]` | Extract and index a manual: a PDF path, a URL (PDF or web page) or a folder of photos. Without a source, every source the registry lists for the device |
+| `just devices` | Every device, its sources, and whether each one is indexed |
+| `just fetch-manuals` | Download the PDFs the registry lists and this clone lacks, checked against their sha256 |
+| `just refresh <device>` | Re-fetch a device's web pages and say whether they changed |
+| `just remove-source <device> <source>` | Unregister a source and delete its chunks |
 | `just ask "<question>"` | Ask the agent: `--trace` shows each node's decision, `--open` opens the returned diagram, `--device <id>` skips device matching |
 | `just studio` | LangGraph Studio — the `qa` and `ingest` graphs |
 | `just test` | Unit tests — no models, no network |
 | `just lint` | Ruff check and format check |
-| `just eval` | Full experiment — 40 rows, 10 evaluators ([Evals](#-evals)). Needs every device ingested |
+| `just eval` | Full experiment — 40 rows, 10 evaluators ([Evals](#-evals)). Needs every device ingested. Exits 1 below the thresholds |
+| `just eval-compare <a> <b>` | Two experiments side by side: means, rows that flipped, verdicts lost to judge errors |
+| `just promote-ask` | Turn a question you asked into a draft dataset row |
 | `just eval-extraction` | Extraction recall per source. Needs the local manuals and their transcription caches |
 
 `hma` works from any directory: paths in the registry and the index are
@@ -121,10 +128,34 @@ relative to the project, and the CLI switches to it (`HMA_HOME` overrides
 where that is). A file path you type is read from the directory you are in.
 
 > [!IMPORTANT]
-> `manuals/` and `data/` are gitignored — a fresh clone has no manuals. They
-> are the manufacturers' own free downloads: fetch the ones listed in
-> [`manuals/MANIFEST.md`](manuals/MANIFEST.md) (URL + sha256 per entry), then
-> `just add-source <device>`.
+> `manuals/` and `data/` are gitignored — a fresh clone has no manuals.
+> `just fetch-manuals` downloads the PDFs that have a URL in the registry and
+> checks each against its recorded sha256; then `just add-source <device>`
+> indexes them. A manual with no URL (a file someone gave you, photos of a
+> paper insert) exists only where it was added: `just devices` shows which
+> those are ([`manuals/MANIFEST.md`](manuals/MANIFEST.md)).
+
+### Adding your own device
+
+```bash
+just add-device graywind-blinds --name "Graywind smart blinds" --type blinds \
+    --manufacturer Graywind --model 58509 --alias blinds --room Office
+just add-source graywind-blinds ~/Downloads/blinds-guide.pdf   # a file
+just add-source graywind-blinds https://example.com/guide.pdf  # or a URL
+just add-source graywind-blinds ~/Pictures/blinds-insert/      # or phone photos
+just ask "How do I change the blind's speed?"
+```
+
+- A file from outside the project is copied into `manuals/<device>/`, so the
+  registry holds only project-relative paths.
+- A URL is fetched once. If it serves a PDF, the PDF is saved and its URL and
+  sha256 are recorded; otherwise it is indexed as a web page.
+- `add-device` refuses an id that exists, and a name or alias that already
+  picks out another device (it would turn that device's questions into
+  "which one do you mean?"). `--allow-shared` accepts that.
+- iPhone photos are HEIC and need an optional decoder: `uv sync --extra heic`.
+  It is optional because its wheels bundle LGPL and GPL libraries
+  (libheif, libde265, x265).
 
 ## 🏗️ How it works
 
@@ -221,9 +252,11 @@ flowchart TD
 flowchart TD
     S([start]) --> V{"Validate"}
     V -->|"error"| E([end])
-    V -->|"pdf"| PDF["extract_pdf<br/>text layer; vision if missing"]
-    V -->|"web"| WEB["extract_web<br/>main content, split by headings"]
-    V -->|"photo"| PHOTO["extract_photo<br/>EXIF rotate, transcribe"]
+    V -->|"ok"| A{"Acquire<br/>fetch URL / copy file in"}
+    A -->|"error"| E
+    A -->|"pdf"| PDF["extract_pdf<br/>text layer; vision if missing or corrupt"]
+    A -->|"web"| WEB["extract_web<br/>main content, split by headings"]
+    A -->|"photo"| PHOTO["extract_photo<br/>EXIF rotate, transcribe"]
     PDF -->|"ok"| DG["diagrams<br/>flag + describe page images"]
     WEB -->|"ok"| DG
     PHOTO -->|"ok"| DG
@@ -234,17 +267,22 @@ flowchart TD
     classDef good fill:#ecfdf5,stroke:#059669,color:#065f46
     classDef plain fill:#f8fafc,stroke:#94a3b8,color:#334155
 
-    class V ask
+    class V,A ask
     class IX good
     class PDF,WEB,PHOTO,DG plain
 ```
 
-Any error (unknown device, missing file, extraction failure) ends the run
-without indexing.
+Any error (unknown device, missing file, failed download, a source with no
+text, extraction failure) ends the run without indexing.
 
-- **PDF:** text layer; the vision model transcribes pages without one, or
-  every page when a source sets `vision: true` because its text layer is
-  incomplete.
+- **Acquire:** a URL is fetched and routed by what it serves (PDF or web
+  page); a local file is copied into `manuals/<device>/`.
+- **PDF:** text layer, when it can be trusted. The vision model transcribes a
+  page that has no text layer, every page when a source sets `vision: true`,
+  and pages whose text layer is corrupt: unmapped characters (which send the
+  whole document), empty quotes where a symbol was printed, or no
+  recognisable words. `add-source` prints how many pages were read from the
+  image.
 - **Web:** trafilatura main content, split by headings; an HTML snapshot is
   kept.
 - **Photos:** ordered by file name, rotated upright from EXIF, transcribed.
@@ -284,6 +322,36 @@ ambiguous device, not in home, not in manual.
 
 `just eval` runs the first ten over every row (`just eval <prefix>` names the
 experiment); `extraction_line_recall` runs with `just eval-extraction`.
+
+### 🔁 Showing that a change helped
+
+LangSmith is off, so the comparison tooling is local:
+
+```bash
+just eval before            # run, change something, run again
+just eval after
+just eval-compare before after
+```
+
+- **`just eval` fails loudly.** It exits 1 when an evaluator's mean is below
+  its value in [`evals/thresholds.yaml`](evals/thresholds.yaml) or a row ends
+  without an outcome.
+- **`just eval-compare`** prints both runs' means, every row that flipped
+  between pass and fail, verdicts lost to judge errors, and rows or
+  evaluators present in only one run. It exits 1 on a pass → fail flip.
+- **Judge errors are counted, not hidden.** A local judge sometimes writes
+  its analysis as prose and never records a verdict. That verdict is asked
+  for once more (a typed schema, then a follow-up asking the judge to record
+  the verdict its own analysis reached). Whatever is still missing is listed
+  by row at the end of the run.
+- **Real questions become eval rows.** `just ask` logs each question, device,
+  outcome and node path to `data/asks.jsonl` (local, not in git).
+  `just promote-ask` turns one into a draft row; the draft fails the dataset
+  tests until a person has checked the answer against the page and set
+  `checked_by`.
+- **Human review.** `just review-sample` prints rows to check against the
+  manual pages, and `just mark-reviewed <key> <name>` records that someone
+  did.
 
 ### 📊 Results
 
@@ -388,12 +456,14 @@ LANGSMITH_TEST_TRACKING=false
 ## 📂 Layout
 
 ```
-src/hma/   config, records, registry, index, app (wiring), cli
+src/hma/   config, records, registry, index, manage, app (wiring), cli
            extract/{pdf,web,photo,vision,diagrams}.py
            ingest/graph.py   qa/{state,nodes,graph}.py
-evals/     dataset.jsonl, extraction/cases.yaml, target.py, evaluators.py,
-           run.py, extraction_quality.py, sync_dataset.py, test_*.py
+evals/     dataset.jsonl, thresholds.yaml, extraction/cases.yaml, target.py,
+           evaluators.py, run.py, compare.py, promote.py, review.py,
+           extraction_quality.py, sync_dataset.py, test_*.py
 tests/     unit tests with fakes (no models, no network)
 docs/      graph diagram sources, README images
 manuals/   MANIFEST.md only; PDFs and photos stay local (gitignored)
+.github/   CI workflow (manual trigger): just test, just lint
 ```

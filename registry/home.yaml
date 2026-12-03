@@ -18,6 +18,8 @@ devices:
     location: manuals/govee-ceiling-light/H60A1.pdf
     added: '2026-12-01'
     pages: 3-7
+    url: https://cdn.shopify.com/s/files/1/0512/3489/8105/files/H60A1.pdf
+    sha256: 956a5b8b66140ec09bc9f77fcc5b19b4a7802456f0d22f42a80cbb658ac077e2
 - id: sonos-roam-2
   name: Sonos Roam 2
   type: portable speaker
@@ -38,6 +40,8 @@ devices:
     added: '2026-12-01'
     pages: '1'
     vision: true
+    url: https://sonos.com/pdfs/quickstart/roam2.pdf
+    sha256: e2f52380bb7012e1add99877179397f104d2824df6de661433b2bb769454cb5f
 - id: sonos-roam
   name: Sonos Roam
   type: portable speaker
@@ -54,9 +58,11 @@ devices:
   - type: web
     location: https://www.sonos.com/en-us/guides/roam
     added: '2026-12-01'
+    sha256: 0f8b16e4779786204c60da585bbdccfc00c02f786cc56c953420185e3c51ed46
   - type: photo
     location: manuals/sonos-roam/photos
     added: '2026-12-01'
+    sha256: aea3e1e5d35c35f4055c3bb00d538e938ab621f75ccad5e466f56262aaadef86
 - id: hue-bridge
   name: Philips Hue Bridge
   type: lighting hub
@@ -75,6 +81,7 @@ devices:
   - type: web
     location: https://www.philips-hue.com/en-us/support/article/why-isnt-the-third-light-on-my-bridge-on/000005
     added: '2026-12-01'
+    sha256: 442a02f206fbd4a595a22264457a4b0ed3d527bf966fa84a1dddc13805870818
 - id: symfonisk-table-lamp
   name: SYMFONISK table lamp
   type: speaker lamp

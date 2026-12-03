@@ -1,6 +1,6 @@
 import pytest
 
-from hma.extract.pdf import extract_pdf
+from hma.extract.pdf import extract_pdf, pages_to_transcribe, text_layer_problem
 from hma.extract.vision import clean_transcription
 from hma.records import page_numbers
 from tests.pdf_fixture import make_pdf
@@ -89,3 +89,68 @@ def test_vision_flag_transcribes_pages_that_have_text(manual, tmp_path):
         manual, "d", vision=True, image_dir=tmp_path / "p", transcribe=fake
     )
     assert [r.text for r in records] == ["Transcribed page", "Transcribed page"]
+
+
+GOOD = "Press and hold the button until the light flashes, then open the app."
+# what the Graywind guide's text layer holds where the page says "We are a group of..."
+SHIFTED = " ".join(["Vd Zqd Z fqnto ne rddjdqr enq odqedbs khed"] * 6)
+
+
+@pytest.mark.parametrize(
+    ("text", "problem"),
+    [
+        (GOOD, None),
+        ("Orange Light Flashing\nOut o\ue01d power:", "unmapped characters"),
+        ("WHY GRAYWIND\ufffd", "unmapped characters"),
+        ('Press " " or " " to pick a channel', "empty quotes"),
+        ("Hold “ ” for 6s", "empty quotes"),
+        ('Press "A" "B" then "C"', None),  # adjacent quoted names are not empty
+        (SHIFTED, "no recognisable words"),
+        ("H60A1 2400lm 2200K-6500K", None),  # too few words to judge
+    ],
+)
+def test_text_layer_problem(text, problem):
+    found = text_layer_problem(text)
+    assert found is None if problem is None else problem in found
+
+
+def test_one_page_with_unmapped_characters_sends_the_whole_document():
+    texts = {1: GOOD, 2: "Be\ue01dore adjusting the speed, set the limits.", 3: ""}
+    reasons = pages_to_transcribe(texts)
+    assert set(reasons) == {1, 2, 3}
+    assert reasons[1] == "unmapped characters on page 2"
+    assert reasons[3] == "no text layer"
+
+
+def test_a_page_with_empty_quotes_is_transcribed_alone():
+    assert set(pages_to_transcribe({1: GOOD, 2: 'Press " " twice'})) == {2}
+    assert pages_to_transcribe({1: GOOD}) == {}
+
+
+def test_garbled_text_layer_is_replaced_by_the_transcription(tmp_path):
+    path = tmp_path / "garbled.pdf"
+    path.write_bytes(make_pdf([SHIFTED, GOOD]))
+    vision = FakeTranscriber()
+    garbled, good = extract_pdf(
+        path, "dev-1", image_dir=tmp_path / "pages", transcribe=vision
+    )
+    assert garbled.text == "Transcribed page" and garbled.transcribed
+    assert good.text == GOOD and not good.transcribed
+    assert vision.calls == 1
+
+
+@pytest.mark.parametrize(
+    "raw",
+    [
+        "```markdown\n# Status\n\nBlue: charged\n```",
+        "```\n# Status\n\nBlue: charged\n```\n",
+        "# Status\n\nBlue: charged",
+    ],
+)
+def test_clean_transcription_removes_a_wrapping_code_fence(raw):
+    assert clean_transcription(raw) == "# Status\n\nBlue: charged"
+
+
+def test_clean_transcription_keeps_a_fence_inside_the_page():
+    text = "Run:\n\n```\nreset\n```\n\nThen wait."
+    assert clean_transcription(text) == text
