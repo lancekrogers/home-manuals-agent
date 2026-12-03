@@ -267,6 +267,17 @@ def test_plain_text_reply_is_recovered_with_bracket_citations():
             [1, 2],
         ),
         ("Cited excerpts:", None, []),
+        # two more shapes from the run after the first fix
+        (
+            "The brackets go 5 inches in from each end [1].\n<excerpts>\n</excerpts>",
+            "The brackets go 5 inches in from each end.",
+            [1],
+        ),
+        (
+            '{"answer": "The mic is the small icon near the top", "cited_excerpts": [1]}',
+            "The mic is the small icon near the top",
+            [1],
+        ),
         (
             "The brackets go 5 inches in from each end [1].\ncited_excerpts:",
             "The brackets go 5 inches in from each end.",
@@ -292,6 +303,27 @@ def test_plain_text_reply_loses_its_markup_and_keeps_its_citations(
         assert out is None
     else:
         assert (out.answer, out.cited_excerpts) == (answer, cited)
+
+
+def test_markup_inside_a_structured_answer_is_cleaned_too():
+    """Seen on the Roam 2 microphone row: a proper tool call whose answer field
+    ended with a stray piece of the schema."""
+    from hma.qa.nodes import AnswerOut, coerce_answer
+
+    broken = AnswerOut(
+        answer='It is above the play button.", "cited_excerpts": [2]',
+        cited_excerpts=[1],
+    )
+    for reply in (broken, {"parsed": broken, "raw": None}):
+        out = coerce_answer(reply)
+        assert out.answer == "It is above the play button."
+        assert out.cited_excerpts == [1, 2]
+    clean = AnswerOut(answer='Press "P" once [see the back].', cited_excerpts=[3])
+    assert coerce_answer(clean) == clean
+    assert (
+        coerce_answer(AnswerOut(answer="<excerpts></excerpts>", cited_excerpts=[]))
+        is None
+    )
 
 
 def test_empty_reply_does_not_crash():
