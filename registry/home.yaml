@@ -97,3 +97,18 @@ devices:
   notes: 'Model S30, stereo pair in the Main Bedroom, from Sonos device descriptions.
     No manual registered: questions are refused.'
   sources: []
+- id: graywind-blinds
+  name: Graywind smart blinds
+  type: motorized blinds
+  manufacturer: Graywind
+  model: '58509'
+  aliases:
+  - blinds
+  - blind
+  - shades
+  - graywind
+  room: null
+  notes: Model 58509 from the user guide's cover. The guide covers three motors (Zigbee
+    battery, Bluetooth battery, Wi-Fi hardwired); which one is installed is not confirmed.
+    Room unknown.
+  sources: []

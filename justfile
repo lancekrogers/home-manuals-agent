@@ -1,3 +1,6 @@
+# Recipes that take your text (a question, a path) pass it through as typed,
+# so quotes, spaces, $ and & are safe: see [positional-arguments] and "$@".
+
 # List recipes
 default:
     @just --list
@@ -21,12 +24,14 @@ smoke:
     uv run python -m hma.config --smoke
 
 # Ask the agent a question, e.g. just ask "Wi-Fi won't connect" --device govee-ceiling-light --trace
+[positional-arguments]
 ask q *flags:
-    uv run python -m hma.cli ask "{{q}}" {{flags}}
+    uv run python -m hma.cli ask "$@"
 
 # Extract and index a device's manuals (all registry sources, or one path)
+[positional-arguments]
 add-source device *src:
-    uv run python -m hma.cli add-source "{{device}}" {{src}}
+    uv run python -m hma.cli add-source "$@"
 
 # Register a device, e.g. just add-device graywind-blinds --name "Graywind smart blinds" --type blinds --manufacturer Graywind --model 58509
 [positional-arguments]
@@ -38,16 +43,18 @@ devices:
     uv run python -m hma.cli devices
 
 # Unregister a source and delete its chunks from the index
+[positional-arguments]
 remove-source device src:
-    uv run python -m hma.cli remove-source "{{device}}" "{{src}}"
+    uv run python -m hma.cli remove-source "$@"
 
 # Download the manual files the registry lists and this clone lacks
 fetch-manuals:
     uv run python -m hma.cli fetch-manuals
 
 # Re-fetch a device's web sources and report whether they changed
+[positional-arguments]
 refresh device:
-    uv run python -m hma.cli refresh "{{device}}"
+    uv run python -m hma.cli refresh "$@"
 
 # Baseline experiment on the thin-slice split (real models; minutes)
 eval-thin prefix="thin":
@@ -65,9 +72,14 @@ eval-pytest:
 eval prefix="full":
     uv run python -m evals.run --split full --prefix {{prefix}}
 
+# Only the rows for one device, e.g. just eval-device graywind-blinds blinds
+eval-device device prefix="device":
+    uv run python -m evals.run --split full --device {{device}} --prefix {{prefix}}
+
 # Compare two experiments in data/experiments (name, unique prefix or path)
+[positional-arguments]
 eval-compare a b:
-    uv run python -m evals.compare "{{a}}" "{{b}}"
+    uv run python -m evals.compare "$@"
 
 # Turn a logged question into a draft dataset row: n-th most recent, or "list"
 promote-ask which="1":
@@ -78,8 +90,9 @@ review-sample n="10":
     uv run python -m evals.review sample {{n}}
 
 # Record that a person checked a dataset row
+[positional-arguments]
 mark-reviewed key name:
-    uv run python -m evals.review mark "{{key}}" "{{name}}"
+    uv run python -m evals.review mark "$@"
 
 # Open LangGraph Studio
 studio:

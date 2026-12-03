@@ -236,7 +236,7 @@ flowchart TD
 
 | Node | What it does |
 |---|---|
-| `resolve_device` | Matches the question against the device registry (names, models, aliases). Falls back to an LLM limited to the registry's ids. |
+| `resolve_device` | Matches the question against the device registry (names, models, aliases). A room a device is registered in narrows the match: "the speaker in the main bedroom" is the device registered there, not every speaker. Falls back to an LLM limited to the registry's ids, which is told each device's room. |
 | `clarify` | `interrupt()` with the candidates when more than one device matches. Resume with `Command(resume=device_id)`. |
 | `not_in_home` | No registered device matches. No retrieval. |
 | `retrieve` | Chroma search, always filtered to the resolved device. |

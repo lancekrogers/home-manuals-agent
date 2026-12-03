@@ -10,12 +10,17 @@ from pathlib import Path
 DATASET = Path(__file__).with_name("dataset.jsonl")
 
 
-def load_rows(split: str = "full", path: Path = DATASET) -> list[dict]:
-    """Rows for a split. "thin" is the thin-slice subset; "full" is every row."""
+def load_rows(
+    split: str = "full", path: Path = DATASET, device: str | None = None
+) -> list[dict]:
+    """Rows for a split. "thin" is the thin-slice subset; "full" is every row.
+    `device` keeps only the rows whose expected device is that one."""
     rows = [json.loads(line) for line in path.read_text().splitlines() if line.strip()]
-    if split == "full":
-        return rows
-    return [r for r in rows if r["metadata"]["split"] == split]
+    if split != "full":
+        rows = [r for r in rows if r["metadata"]["split"] == split]
+    if device:
+        rows = [r for r in rows if r["outputs"].get("device_id") == device]
+    return rows
 
 
 def row_key(row: dict) -> str:
