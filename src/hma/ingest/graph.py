@@ -54,6 +54,7 @@ class IngestState(TypedDict, total=False):
     sha256: str | None  # acquire: of the PDF or photo bytes
     html: str | None  # acquire: the fetched page, for extract_web
     records: list[dict]  # PageRecord as dicts, so Studio can serialize state
+    diagram_misses: list[int]  # diagrams: pages the vision model gave no verdict on
     error: str | None
     result: dict
 
@@ -237,7 +238,9 @@ def make_diagrams(describe):
         if describe is None:
             return {}
         records = [PageRecord(**r) for r in state["records"]]
-        return {"records": [asdict(r) for r in describe_diagrams(records, describe)]}
+        missed: list[int] = []
+        described = describe_diagrams(records, describe, no_verdict=missed)
+        return {"records": [asdict(r) for r in described], "diagram_misses": missed}
 
     return diagrams
 
@@ -268,6 +271,8 @@ def make_index(index, registry_path: Path):
             "location": source.location,
             "pages": len(records),
             "transcribed": sum(r.transcribed for r in records),
+            "diagrams": sum(r.has_diagram for r in records),
+            "diagram_misses": state.get("diagram_misses", []),
             "chunks": chunks,
             "replaced": replaced,
             "new_source": new,

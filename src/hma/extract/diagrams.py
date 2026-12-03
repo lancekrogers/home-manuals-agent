@@ -68,8 +68,16 @@ def _cache_path(image_path: Path, name: str) -> Path:
     return Path(image_path).with_name(f"{Path(image_path).stem}.diagram.{tag}.json")
 
 
-def describe_diagrams(records: list[PageRecord], describe) -> list[PageRecord]:
-    """Add has_diagram / diagram_description to records that have a PNG page image."""
+def describe_diagrams(
+    records: list[PageRecord], describe, *, no_verdict: list[int] | None = None
+) -> list[PageRecord]:
+    """Add has_diagram / diagram_description to records that have a PNG page image.
+
+    A vision model sometimes skips its structured reply and returns None. That
+    page is asked about once more. If there is still no verdict the page is
+    indexed without a diagram, its number is appended to `no_verdict`, and
+    nothing is cached, so the next ingest of the source asks again.
+    """
     out = []
     for record in records:
         image = record.image_path
@@ -80,7 +88,12 @@ def describe_diagrams(records: list[PageRecord], describe) -> list[PageRecord]:
         if cache.exists():
             found = DiagramOut(**json.loads(cache.read_text()))
         else:
-            found = describe(Path(image))
+            found = describe(Path(image)) or describe(Path(image))
+            if found is None:
+                if no_verdict is not None:
+                    no_verdict.append(record.page_number)
+                out.append(record)
+                continue
             cache.write_text(found.model_dump_json())
         description = found.description.strip() if found.has_diagram else None
         out.append(
