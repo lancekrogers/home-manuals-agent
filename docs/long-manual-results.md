@@ -113,7 +113,7 @@ Rows the change was meant to fix, and what happened:
 all three the retrieved page was right and the answer added something the
 page text doesn't say.
 
-## What is still wrong (11 rows)
+## What is still wrong (11 rows in `phase4-cc01ccd6`)
 
 **1. The page shows what to press; the transcription doesn't say (3 rows).**
 
@@ -197,10 +197,13 @@ Checked by hand on the remote-programming rows.
 
 ## Other things the run showed
 
-- Four diagram answers across the two runs showed the user the model's own
-  answer markup (`<answer>` tags, a "Cited excerpts:" line, a JSON copy). No
-  evaluator looks for that. Fixed in `coerce_answer`, with the four shapes
-  as tests.
+- Answers sometimes showed the user pieces of the model's own answer
+  format: `<answer>` tags, a "Cited excerpts:" line, a JSON copy. Four
+  diagram answers did in the first two runs. A fix for those four shapes
+  went in before the third run, which then showed two more (an empty
+  `<excerpts>` block, and a tool call whose answer field ended with part of
+  the schema). All six are now stripped from every answer, each with a test.
+  No evaluator looks for this, so a seventh shape would go unnoticed.
 - The diagram node takes the highest-ranked retrieved page that has a
   drawing. On a manual where most pages have one, that is whatever page
   ranks first, which may not be the one asked about.
