@@ -249,3 +249,21 @@ def test_blank_source_is_an_error_not_an_empty_index(setup, tmp_path):
     blank.write_bytes(make_pdf([""]))
     out = add(graph, device_id=LAMP, location=str(blank))
     assert "no text found" in out["error"] and index.count() == 0
+
+
+def test_page_the_vision_model_gave_no_diagram_verdict_on_is_indexed_and_reported(
+    tmp_path, setup
+):
+    _, index, registry, pdf = setup
+    graph = build_ingest_graph(
+        index,
+        registry_path=registry,
+        image_dir=tmp_path / "pages",
+        manuals_dir=tmp_path / "manuals",
+        transcribe=FakeTranscriber(),
+        describe=lambda image_path: None,  # the model skipped its structured reply
+    )
+    out = add(graph, device_id=LAMP, location=str(pdf))
+    assert out["error"] is None and out["result"]["chunks"] >= 1
+    assert out["result"]["diagram_misses"] == [1, 2]
+    assert out["result"]["diagrams"] == 0

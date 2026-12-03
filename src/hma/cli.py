@@ -195,6 +195,12 @@ def _ingest(graph, device_id, kind, location, pages=None, vision=False) -> dict 
         f"{r['chunks']} chunks (source {r['source_id']}, replaced {r['replaced']}, "
         f"new source {r['new_source']})"
     )
+    if r.get("diagram_misses"):
+        pages_missed = ", ".join(str(n) for n in r["diagram_misses"])
+        print(
+            f"  the vision model gave no diagram verdict for page(s) {pages_missed}: "
+            f"indexed as text only. Run the same add-source again to retry them."
+        )
     return r
 
 

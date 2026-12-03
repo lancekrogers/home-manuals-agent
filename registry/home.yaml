@@ -111,4 +111,8 @@ devices:
   notes: Model 58509 from the user guide's cover. The guide covers three motors (Zigbee
     battery, Bluetooth battery, Wi-Fi hardwired); which one is installed is not confirmed.
     Room unknown.
-  sources: []
+  sources:
+  - type: pdf
+    location: manuals/graywind-blinds/Graywind Blinds Manual.pdf
+    added: '2026-12-03'
+    sha256: 37216478e513a37e57996275ebf4bcbad9a1ac2fc34fbb98cc39581398534844
