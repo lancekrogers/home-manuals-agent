@@ -611,3 +611,50 @@ def test_shared_name_in_a_conversation_about_another_device_offers_that_device_t
     assert out.interrupts[0].value["candidates"] == ["roam-2", "light-a", "lamp-b"]
     done = graph.invoke(Command(resume="roam-2"), cfg)
     assert done["device_id"] == "roam-2" and done["outcome"] == "answered"
+
+
+# --- a shared word in the middle of a conversation: the resolver decides -------
+
+
+def shared_word(decision):
+    """A Roam 2 conversation, then "the light": the registry matches the two
+    lights, and the resolver is asked whether the Roam is still meant."""
+    Schema = resolver_schema(["light-a", "lamp-b", "roam-2"])
+    resolver = Scripted(Schema(device_ids=decision) if decision is not None else None)
+    graph, parts = make(resolver=resolver)
+    cfg = config()
+    ask(graph, cfg, "How do I pair the Roam 2?")
+    out = graph.invoke(
+        {"question": "I did that and the light is still off. What next?"},
+        cfg,
+        version="v2",
+    )
+    return out, parts, resolver
+
+
+def test_shared_word_stays_on_the_device_under_discussion_when_the_resolver_says_so():
+    out, parts, resolver = shared_word(["roam-2"])
+    assert out.value["device_id"] == "roam-2" and out.value["outcome"] == "answered"
+    device, query = parts["index"].calls[-1]
+    assert device == "roam-2" and query.startswith("How do I pair the Roam 2?")
+    system = resolver.prompts[-1][0][1]
+    assert "has been about the" in system and "roam-2" in system
+    assert "light-a" in system and "lamp-b" in system
+
+
+def test_shared_word_can_move_to_the_one_other_device_the_resolver_names():
+    out, parts, _ = shared_word(["light-a"])
+    assert out.value["device_id"] == "light-a"
+    device, query = parts["index"].calls[-1]
+    assert (device, query) == (
+        "light-a",
+        "I did that and the light is still off. What next?",
+    )
+
+
+@pytest.mark.parametrize(
+    "decision", [None, [], ["roam-2", "light-a"], ["light-a", "lamp-b"]]
+)
+def test_shared_word_asks_when_the_resolver_cannot_tell(decision):
+    out, _, _ = shared_word(decision)
+    assert out.interrupts[0].value["candidates"] == ["roam-2", "light-a", "lamp-b"]
