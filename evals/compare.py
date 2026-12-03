@@ -149,6 +149,18 @@ def compare(a: list[dict], b: list[dict]) -> Comparison:
     return out
 
 
+def misses(rows: list[dict]) -> dict[str, list[tuple[str, list[str]]]]:
+    """Rows where an evaluator scored below 1, by dataset category: where a
+    run falls short, before any second run to compare it with."""
+    found: dict[str, list[tuple[str, list[str]]]] = {}
+    for row in rows:
+        low = [k for k, v in row["scores"].items() if v is not None and v < 1]
+        if low:
+            category = row.get("metadata", {}).get("category", "?")
+            found.setdefault(category, []).append((row["inputs"]["question"], low))
+    return found
+
+
 def _stat(stat: Stat | None) -> str:
     if stat is None:
         return "-"
@@ -200,6 +212,12 @@ def render(name_a: str, a: list[dict], name_b: str, b: list[dict]) -> str:
         if questions:
             lines += ["", f"rows only in {label} ({len(questions)})"]
             lines += [f"  {q}" for q in questions]
+    missed = misses(b)
+    count = sum(len(found) for found in missed.values())
+    lines += ["", f"misses in b, by category ({count} of {len(b)} rows)"]
+    for category, found in missed.items():
+        lines.append(f"  {category} ({len(found)})")
+        lines += [f"    {', '.join(low)}: {question}" for question, low in found]
     return "\n".join(lines)
 
 

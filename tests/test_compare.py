@@ -10,6 +10,7 @@ from evals.compare import (
     is_error,
     load_experiment,
     main,
+    misses,
     render,
     summarize,
 )
@@ -122,3 +123,22 @@ def test_compare_command_exits_1_on_a_regression(experiments, capsys):
     assert main(["run-a", "run-b", "--dir", str(experiments)]) == 1
     assert "pass -> fail (1)" in capsys.readouterr().out
     assert main(["run-a", "run-a", "--dir", str(experiments)]) == 0
+
+
+def test_misses_are_grouped_by_category_with_the_evaluators_that_failed():
+    rows = [
+        row("ok", {"correctness": 1, "citations": 1.0, "diagram": None}),
+        row("half-cited", {"correctness": 1, "citations": 0.5}),
+        {
+            **row("wrong", {"correctness": 0, "trajectory": 0}),
+            "metadata": {"category": "procedure"},
+        },
+        row("judge crashed", {"correctness": None}, {"correctness": JUDGE_CRASH}),
+    ]
+    assert misses(rows) == {
+        "spec": [("half-cited", ["citations"])],
+        "procedure": [("wrong", ["correctness", "trajectory"])],
+    }
+    shown = render("a", rows, "b", rows)
+    assert "misses in b, by category (2 of 4 rows)" in shown
+    assert "  procedure (1)" in shown and "    correctness, trajectory: wrong" in shown
