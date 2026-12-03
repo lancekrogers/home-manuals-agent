@@ -2,31 +2,39 @@
 
 Each heading section becomes one PageRecord (page_number = section order,
 origin = url#slug). source_id hashes the URL only, so re-adding a page whose
-HTML changed replaces its old chunks (contracts.md, 005 note).
+HTML changed replaces its old chunks.
 """
 
 from __future__ import annotations
 
 import re
+import warnings
 from collections.abc import Callable
 from pathlib import Path
 
 import httpx
-import trafilatura
+
+with warnings.catch_warnings():
+    # urllib3 (under trafilatura) warns about an optional SOCKS extra on import
+    warnings.filterwarnings("ignore", message="SOCKS support in urllib3")
+    import trafilatura
 
 from hma.records import PageRecord, sha256_hex
 
 USER_AGENT = "Mozilla/5.0 (compatible; home-manuals-agent/0.1)"
 
 
-def fetch(url: str) -> str:
+def fetch(url: str) -> str | bytes:
+    """The page's HTML as text, or the raw bytes when the URL serves a PDF."""
     try:
         response = httpx.get(
-            url, follow_redirects=True, timeout=30, headers={"User-Agent": USER_AGENT}
+            url, follow_redirects=True, timeout=60, headers={"User-Agent": USER_AGENT}
         )
         response.raise_for_status()
     except httpx.HTTPError as err:
         raise ValueError(f"could not fetch {url}: {err}") from err
+    if response.content.startswith(b"%PDF"):
+        return response.content
     return response.text
 
 
@@ -55,11 +63,14 @@ def extract_web(
     device_id: str,
     *,
     snapshot_dir: Path = Path("data/snapshots"),
-    fetcher: Callable[[str], str] = fetch,
+    fetcher: Callable[[str], str | bytes] = fetch,
 ) -> list[PageRecord]:
     if not url.startswith(("http://", "https://")):
         raise ValueError(f"not a web URL: {url}")
     html = fetcher(url)
+    if isinstance(html, bytes):
+        # a wrong source, not a programming error: reported like any bad input
+        raise ValueError(f"{url} is a PDF, not a web page")  # noqa: TRY004
     source_id = sha256_hex(url)[:16]
     snapshot_dir = Path(snapshot_dir)
     snapshot_dir.mkdir(parents=True, exist_ok=True)

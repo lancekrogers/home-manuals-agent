@@ -13,6 +13,7 @@ PROMPT = (
     "Output only the transcription."
 )
 _IMAGE_PLACEHOLDER = re.compile(r"^!\[[^\]]*\]\([^)]*\)\s*$", re.MULTILINE)
+_FENCED = re.compile(r"\A```[A-Za-z]*[ \t]*\n(.*?)\n?```\Z", re.DOTALL)
 
 
 class VisionTranscriber:
@@ -24,9 +25,9 @@ class VisionTranscriber:
 
     def _model(self):
         if self._llm is None:
-            from hma.config import _chat
+            from hma.config import chat
 
-            self._llm = _chat(self.name)
+            self._llm = chat(self.name)
         return self._llm
 
     def __call__(self, image_path: Path) -> str:
@@ -49,6 +50,10 @@ class VisionTranscriber:
 
 
 def clean_transcription(text: str) -> str:
-    """Drop image placeholders some models emit (e.g. "![](imgs/...jpg)")."""
+    """Drop what some models add around a transcription: a code fence wrapped
+    round the whole page, and image placeholders (e.g. "![](imgs/...jpg)")."""
+    fenced = _FENCED.match(text.strip())
+    if fenced:
+        text = fenced.group(1)
     text = _IMAGE_PLACEHOLDER.sub("", text)
     return re.sub(r"\n{3,}", "\n\n", text).strip()

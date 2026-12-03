@@ -65,3 +65,36 @@ def test_description_is_indexed_as_its_own_chunk(tmp_path):
     docs = [doc for _, doc in to_documents(rec)]
     assert docs[-1].page_content == "Diagram on this page: Mic button at the top"
     assert all(d.metadata["has_diagram"] for d in docs)
+
+
+class Sequence:
+    """A describer that returns each of `outs` in turn (the last one repeats)."""
+
+    name = "fake:vision"
+
+    def __init__(self, *outs):
+        self.outs, self.calls = list(outs), 0
+
+    def __call__(self, image_path):
+        self.calls += 1
+        return self.outs.pop(0) if len(self.outs) > 1 else self.outs[0]
+
+
+def test_skipped_verdict_is_asked_for_once_more(tmp_path):
+    """A local vision model sometimes skips its structured reply (page 25 of a
+    46-page manual did, ten minutes into the ingest)."""
+    fake = Sequence(None, DiagramOut(has_diagram=True, description="reset button"))
+    missed = []
+    (out,) = describe_diagrams([record(png(tmp_path))], fake, no_verdict=missed)
+    assert fake.calls == 2 and out.has_diagram and missed == []
+
+
+def test_page_with_no_verdict_is_reported_and_tried_again_next_time(tmp_path):
+    image = png(tmp_path)
+    missed = []
+    (out,) = describe_diagrams([record(image)], Sequence(None), no_verdict=missed)
+    assert out.has_diagram is False and out.diagram_description is None
+    assert missed == [1]  # the page number, for the ingest summary
+    later = Sequence(DiagramOut(has_diagram=True, description="reset button"))
+    (again,) = describe_diagrams([record(image)], later)  # nothing was cached
+    assert later.calls == 1 and again.has_diagram

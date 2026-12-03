@@ -1,4 +1,4 @@
-"""Extraction-quality evals under pytest (005_01). Offline: uses the vision
+"""Extraction-quality evals under pytest. Offline: uses the vision
 cache and web snapshots; a cache miss skips with the reason."""
 
 import pytest

@@ -82,3 +82,23 @@ def test_clarify_interrupt_becomes_a_visible_question():
     ]
     assert out["answer"].startswith("Which device do you mean?")
     assert "Govee ceiling light" in out["answer"] and "Table lamp" in out["answer"]
+
+
+def test_follow_up_row_runs_with_its_earlier_turns():
+    graph = build_graph(
+        FakeIndex(),
+        FakeLLM(),
+        registry(),
+        grader_llm=Scripted(PASS),
+        rewrite_llm=Scripted("q"),
+    )
+    earlier = {
+        "question": "Govee ceiling light won't join Wi-Fi?",
+        "device_id": "light-a",
+        "outcome": "answered",
+        "answer": "Use 2.4GHz.",
+    }
+    alone = run_qa({"question": "What next?"}, graph=graph)
+    after = run_qa({"question": "What next?", "history": [earlier]}, graph=graph)
+    assert alone["outcome"] == "not_in_home"
+    assert after["outcome"] == "answered" and after["device_id"] == "light-a"
