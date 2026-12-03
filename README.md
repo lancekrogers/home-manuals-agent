@@ -115,7 +115,8 @@ The lights on the Philips Hue Bridge, from left to right, mean:
 ```
 
 The second question names no device, and the word "light" also fits two other
-devices in this home. The third comes from a new process.
+devices in this home. The third comes from a new process. The `source:` lines
+of the second and third answers are left out here; they cite the same page.
 
 </details>
 
@@ -451,8 +452,8 @@ What changed between runs, each measured with `just eval-compare`:
 | `present-008-a5fe464d` | 40 | baseline | 8 judge verdicts lost to errors |
 | `phase1-7009a9a1` | 40 | judge retry, thresholds | 0 flips; all 8 verdicts recovered |
 | `phase3-4475e86c` | 66 | room matching, Graywind rows added | 0 flips in the 40; 14 of 24 Graywind rows miss, 2 of them wrong refusals |
-| `phase4-cc01ccd6` | 66 | keyword search merged with the embedding search | 0 flips in the 40; 11 of 24 Graywind rows miss, no wrong refusals |
-| `phase5-412f59d0` | 71 | follow-ups, chat | 0 flips in the 40; 4 of 5 follow-up rows pass |
+| `phase4-cc01ccd6` | 66 | keyword search merged with the embedding search | In the 40: 0 pass→fail, 1 fail→pass (a rewrite no longer needed). 11 of 24 Graywind rows miss, no wrong refusals |
+| `phase5-412f59d0` | 71 | follow-ups, chat | 0 flips in the 40; 12 of 24 Graywind rows miss; 4 of 5 follow-up rows pass |
 
 Two of those lines need a caution:
 
@@ -523,8 +524,8 @@ the machine actually at that site before any retrieval:
 - The reference answers were written and checked by the coding agent against
   the page images; no person has reviewed them yet (`just review-sample`).
 - **Long manuals are not at the bar of the short ones.** On the 46-page
-  Graywind manual 11 of 24 rows still miss a check. Causes, rows and what was
-  tried are in [docs/long-manual-results.md](docs/long-manual-results.md).
+  Graywind manual 12 of 24 rows missed a check in the latest run. Causes,
+  rows and what was tried are in [docs/long-manual-results.md](docs/long-manual-results.md).
   The ones that matter most to a user:
   - When a page only draws what to press ("Hold for 16s" under a picture of a
     finger on a button), the transcription drops it and the answer can name
@@ -553,6 +554,9 @@ the machine actually at that site before any retrieval:
 - The Govee model (H60A1) is assumed; the light didn't answer on the LAN.
 - A web page without headings is one section, so its citations point at the
   page, not the exact passage.
+- An answer can carry pieces of the model's own answer format (a stray
+  `<excerpts>` tag, a "Cited excerpts:" line). The six shapes seen so far are
+  stripped; a new one would get through, and no evaluator looks for it.
 - Diagram answers can add a detail the page doesn't support, and no
   evaluator measures that. The groundedness judge can't see the page image,
   so it's switched off for image answers.
