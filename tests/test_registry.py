@@ -203,3 +203,9 @@ def test_registered_pdfs_record_where_they_came_from():
         for source in device.sources:
             if source.type == "pdf":
                 assert source.sha256, f"{device.id}: {source.location} has no sha256"
+
+
+def test_names_one_tells_a_device_own_name_from_a_shared_word():
+    assert HOME.names_one("How do I reset the H60A1?")
+    assert not HOME.names_one("the light won't turn on")
+    assert not HOME.names_one("my thermostat shows E3")

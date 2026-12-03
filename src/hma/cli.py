@@ -1,6 +1,7 @@
 """hma CLI.
 
 hma ask "question" [--device govee-ceiling-light] [--trace] [--open]
+hma chat [--session NAME] [--new] [--trace] [--open]
 hma add-device graywind-blinds --name "Graywind smart blinds" --type blinds \\
     --manufacturer Graywind --model 58509 --alias blinds --room Office
 hma add-source graywind-blinds [path or URL] [--pages 3-7]
@@ -31,7 +32,6 @@ def cmd_ask(args) -> int:
     import uuid
 
     from langgraph.checkpoint.memory import InMemorySaver
-    from langgraph.types import Command
 
     from hma.app import qa_graph
 
@@ -41,7 +41,28 @@ def cmd_ask(args) -> int:
     # one thread per run, so a clarify interrupt resumes the same question
     config = {"configurable": {"thread_id": str(uuid.uuid4())}}
     payload = {"question": args.question, "device_id": args.device}
-    final: dict = {}
+    done = run_turn(graph, config, payload, choose=choose_device, trace=args.trace)
+    if done is None:
+        return 2
+    final, path = done
+    print_answer(final)
+    show_diagram(final.get("diagram_image_path"), open_it=args.open)
+    print(f"outcome: {final.get('outcome')}")
+    log_ask(turn_record(args.question, args.device, final, path))
+    return 0
+
+
+def run_turn(graph, config, payload, *, choose, trace: bool = False, progress=None):
+    """Run one question to its end. `payload` is the question, or a
+    Command(resume=...) for a thread that stopped at "which device?".
+
+    `choose` answers that interrupt; when it returns None the turn stops there
+    and stays pending on the thread. `progress(node, update)` is called as
+    each node finishes. Returns (final state, nodes run), or None for a turn
+    left pending.
+    """
+    from langgraph.types import Command
+
     path: list[str] = []
     while True:
         interrupted = None
@@ -50,23 +71,172 @@ def cmd_ask(args) -> int:
                 path.append(node)
                 if node == "__interrupt__":
                     interrupted = values[0].value
-                elif args.trace:
+                    continue
+                if trace:
                     print(f"[{node}] {_summarize(values)}")
+                if progress:
+                    progress(node, values or {})
         if interrupted is None:
-            final = graph.get_state(config).values
-            break
-        choice = choose_device(interrupted)
+            return graph.get_state(config).values, path
+        choice = choose(interrupted)
         if choice is None:
-            return 2
+            return None
         payload = Command(resume=choice)
+
+
+def print_answer(final: dict) -> None:
     print()
     print(final.get("answer", ""))
     for c in final.get("citations", []):
         print(f"  source: {c['origin']} (page {c['page_number']})")
-    show_diagram(final.get("diagram_image_path"), open_it=args.open)
-    print(f"outcome: {final.get('outcome')}")
-    log_ask(args, final, path)
-    return 0
+
+
+# --- chat ---------------------------------------------------------------------
+
+QUIT = {"/quit", "/exit", "/q"}
+
+
+def chat_dir() -> Path:
+    from hma.app import settings
+
+    return settings().data_dir / "chat"
+
+
+def cmd_chat(args) -> int:
+    from hma.app import device_names, qa_graph
+    from hma.threads import open_checkpointer, thread_id
+
+    folder = chat_dir()
+    sessions = folder / "sessions.json"
+    if args.new:
+        thread_id(sessions, args.session, new=True)
+    print(
+        f"Session {args.session!r}. Ask about a device. "
+        "/new starts a fresh conversation, /quit leaves."
+    )
+    with open_checkpointer(folder / "threads.sqlite") as saver:
+        return chat_session(
+            qa_graph(checkpointer=saver),
+            thread=lambda new=False: thread_id(sessions, args.session, new=new),
+            names=device_names(),
+            trace=args.trace,
+            open_diagrams=args.open,
+            log=log_ask,
+        )
+
+
+def chat_session(
+    graph,
+    *,
+    thread,
+    names: dict[str, str],
+    read=None,
+    log=None,
+    trace: bool = False,
+    open_diagrams: bool = False,
+) -> int:
+    """Questions on one durable thread until /quit or the end of input.
+
+    `thread(new=False)` returns the session's thread id, a fresh one with
+    new=True. Works without a terminal: lines are read as they come, so a
+    script can pipe a conversation in.
+    """
+    echo = read is None and not sys.stdin.isatty()
+    read = read or input
+
+    def ask_line(prompt: str) -> str | None:
+        try:
+            line = read(prompt).strip()
+        except EOFError:
+            return None
+        if echo:
+            print(line)  # piped input isn't shown by the terminal
+        return line
+
+    def choose(request: dict) -> str | None:
+        candidates = request["candidates"]
+        print(request["question"])
+        for n, device_id in enumerate(candidates, start=1):
+            print(f"  {n}. {names.get(device_id, device_id)} ({device_id})")
+        raw = ask_line("Number: ")
+        if raw is None or raw in QUIT:
+            return None
+        if raw.isdigit() and 1 <= int(raw) <= len(candidates):
+            return candidates[int(raw) - 1]
+        return raw  # not an option: the graph asks again and says so
+
+    def progress(node: str, update: dict) -> None:
+        """Say what is happening while the models work: the answer arrives in
+        one piece (see README, Known limits), and a question can take a while."""
+        device = update.get("device_id")
+        if node in ("resolve_device", "clarify") and device:
+            print(f"  ... searching the {names.get(device, device)} manual")
+        elif node == "rewrite":
+            print(f"  ... not found yet, searching again for: {update.get('query')}")
+
+    def finish(done, question: str, history: list) -> None:
+        final, path = done
+        print_answer(final)
+        show_diagram(final.get("diagram_image_path"), open_it=open_diagrams)
+        device = final.get("device_id")
+        about = f"{names.get(device, device)}, " if device else ""
+        print(f"  ({about}{final.get('outcome')})")
+        if log:
+            log(turn_record(question, None, final, path, history=history))
+
+    config = {"configurable": {"thread_id": thread()}}
+    state = graph.get_state(config)
+    history = list(state.values.get("history") or [])
+    if history:
+        last = history[-1]["device_id"]
+        about = f", the last about the {names.get(last, last)}" if last else ""
+        plural = "s" if len(history) != 1 else ""
+        print(f"Continuing: {len(history)} earlier question{plural}{about}.")
+    waiting = [i.value for task in state.tasks for i in task.interrupts]
+    if state.next and not waiting:
+        # the process died between nodes (the model server, a closed terminal)
+        print(
+            f'The last question didn\'t finish: "{state.values["question"]}". '
+            "Ask it again to retry."
+        )
+    elif waiting:  # the last run stopped at "which device do you mean?"
+        question = state.values["question"]
+        print(f'Still waiting on: "{question}"')
+        from langgraph.types import Command
+
+        choice = choose(waiting[0])
+        if choice is None:
+            return 0
+        done = run_turn(
+            graph,
+            config,
+            Command(resume=choice),
+            choose=choose,
+            trace=trace,
+            progress=progress,
+        )
+        if done is None:
+            return 0
+        finish(done, question, history)
+
+    while True:
+        line = ask_line("> ")
+        if line is None or line in QUIT:
+            return 0
+        if not line:
+            continue
+        if line == "/new":
+            config = {"configurable": {"thread_id": thread(new=True)}}
+            print("Started a new conversation.")
+            continue
+        history = list(graph.get_state(config).values.get("history") or [])
+        payload = {"question": line, "device_id": None}
+        done = run_turn(
+            graph, config, payload, choose=choose, trace=trace, progress=progress
+        )
+        if done is None:
+            return 0  # left at "which device?": the next chat picks it up
+        finish(done, line, history)
 
 
 def asks_path() -> Path:
@@ -75,16 +245,20 @@ def asks_path() -> Path:
     return settings().data_dir / "asks.jsonl"
 
 
-def log_ask(args, final: dict, path: list[str]) -> None:
-    """Append the question and what happened to data/asks.jsonl (local, not in
-    git). Real questions are the best source of new eval rows: `just
-    promote-ask` turns one into a draft dataset row."""
+def turn_record(
+    question: str,
+    device_given: str | None,
+    final: dict,
+    path: list[str],
+    history: list | None = None,
+) -> dict:
+    """What one question did, in the shape data/asks.jsonl keeps."""
     from datetime import datetime
 
-    entry = {
+    record = {
         "asked": datetime.now().isoformat(timespec="seconds"),
-        "question": args.question,
-        "device_given": args.device,
+        "question": question,
+        "device_given": device_given,
         "device_id": final.get("device_id"),
         "outcome": final.get("outcome"),
         "answer": final.get("answer", ""),
@@ -94,6 +268,15 @@ def log_ask(args, final: dict, path: list[str]) -> None:
         ],
         "path": path,
     }
+    if history is not None:
+        record["history"] = history  # the earlier turns a follow-up depended on
+    return record
+
+
+def log_ask(entry: dict) -> None:
+    """Append a question and what happened to data/asks.jsonl (local, not in
+    git). Real questions are the best source of new eval rows: `just
+    promote-ask` turns one into a draft dataset row."""
     log = asks_path()
     log.parent.mkdir(parents=True, exist_ok=True)
     with open(log, "a") as f:
@@ -140,10 +323,15 @@ def choose_device(request: dict, read=input, interactive=None) -> str | None:
 
 
 def _summarize(values) -> str:
+    """One node's update for --trace, without the keys resolve_device only reset."""
+    from hma.qa.nodes import TURN_RESET
+
     if not values:
         return "{}"
     out = {}
     for key, value in values.items():
+        if key in TURN_RESET and value == TURN_RESET[key]:
+            continue
         if key == "documents":
             out[key] = [d.metadata["origin"] for d in value]
         else:
@@ -343,6 +531,21 @@ def main(argv: list[str] | None = None) -> int:
         "--open", action="store_true", help="open the diagram image if one is used"
     )
     ask.set_defaults(func=cmd_ask)
+
+    chat = sub.add_parser(
+        "chat", help="several questions in one conversation, kept between runs"
+    )
+    chat.add_argument(
+        "--session", default="default", help="conversation name (default: default)"
+    )
+    chat.add_argument(
+        "--new", action="store_true", help="start this session's conversation over"
+    )
+    chat.add_argument("--trace", action="store_true", help="print each node's output")
+    chat.add_argument(
+        "--open", action="store_true", help="open diagram images as they are used"
+    )
+    chat.set_defaults(func=cmd_chat)
 
     add = sub.add_parser("add-source", help="extract and index a device manual")
     add.add_argument("device")

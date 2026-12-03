@@ -115,6 +115,11 @@ class Registry:
         named, by_own_term = self._named(text)
         return named if by_own_term else self._narrow_by_room(text, named)
 
+    def names_one(self, text: str) -> bool:
+        """True when `text` uses a name only one device answers to ("H60A1"),
+        not just a word several share ("the light")."""
+        return self._named(text.lower())[1]
+
     def _named(self, text: str) -> tuple[list[Device], bool]:
         """Devices matched by their terms, and whether a term only one device
         answers to did the matching."""

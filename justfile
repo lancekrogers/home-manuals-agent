@@ -33,6 +33,11 @@ ask q *flags:
 add-source device *src:
     uv run python -m hma.cli add-source "$@"
 
+# Several questions in one conversation, kept between runs: just chat [--new] [--session name]
+[positional-arguments]
+chat *args:
+    uv run python -m hma.cli chat "$@"
+
 # Register a device, e.g. just add-device graywind-blinds --name "Graywind smart blinds" --type blinds --manufacturer Graywind --model 58509
 [positional-arguments]
 add-device *args:

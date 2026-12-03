@@ -12,7 +12,70 @@ from typing import Literal
 from langgraph.types import interrupt
 from pydantic import BaseModel, Field, create_model
 
-from hma.qa.state import Citation, QAState
+from hma.qa.state import Citation, QAState, Turn
+
+# --- conversation -------------------------------------------------------------
+#
+# A thread keeps its finished turns in `history`, so "that didn't work, what
+# next?" has something to refer to. It is capped: the manual excerpts, not the
+# chat, should fill the prompt.
+
+MAX_TURNS = 4
+MAX_ANSWER_CHARS = 600
+
+# What resolve_device clears at the start of every question. On a thread with
+# earlier turns these keys still hold the previous question's values: a
+# leftover `retries` would refuse at once, a leftover `query` would search for
+# the wrong thing.
+TURN_RESET = {
+    "candidates": [],
+    "documents": [],
+    "query": None,
+    "retries": 0,
+    "queries_tried": [],
+    "grade": None,
+    "answer": "",
+    "citations": [],
+    "diagram_image_path": None,
+    "outcome": None,
+}
+
+
+def conversation(state: QAState) -> str:
+    """Earlier turns about the device now in question, as prompt text ("" if none)."""
+    turns = [
+        t
+        for t in state.get("history") or []
+        if t["device_id"] and t["device_id"] == state.get("device_id")
+    ]
+    if not turns:
+        return ""
+    lines = [f"User: {t['question']}\nAssistant: {t['answer']}" for t in turns]
+    return "Earlier in this conversation:\n" + "\n".join(lines)
+
+
+def remembers(node):
+    """Wrap a node that ends a turn so the turn is appended to `history`."""
+
+    def ends_turn(state: QAState) -> dict:
+        out = node(state)
+        turn = Turn(
+            question=state["question"],
+            device_id=state.get("device_id"),
+            outcome=out["outcome"],
+            answer=out["answer"][:MAX_ANSWER_CHARS],
+        )
+        history = [*(state.get("history") or []), turn][-MAX_TURNS:]
+        return {**out, "history": history}
+
+    return ends_turn
+
+
+FOLLOW_UP = """
+
+{conversation}
+The user's next message continues this conversation. Answer it; don't repeat
+steps you already gave unless they ask for them again."""
 
 ANSWER_SYSTEM = """You answer questions about one smart-home device: {device}.
 Use only the manual excerpts below. Each excerpt starts with its number and
@@ -95,6 +158,18 @@ def coerce_answer(out) -> AnswerOut | None:
     return AnswerOut(answer=answer, cited_excerpts=list(dict.fromkeys(cited)))
 
 
+def follow_up(state: QAState) -> str:
+    """Text added to an answer prompt when the thread has earlier turns."""
+    earlier = conversation(state)
+    return FOLLOW_UP.format(conversation=earlier) if earlier else ""
+
+
+def before_question(state: QAState) -> str:
+    """The conversation, placed before "Question:" in the grade and rewrite prompts."""
+    earlier = conversation(state)
+    return f"{earlier}\n\n" if earlier else ""
+
+
 def make_retrieve(index, k: int = 4):
     def retrieve(state: QAState) -> dict:
         query = state.get("query") or state["question"]
@@ -111,7 +186,7 @@ def make_answer(answer_llm, device_names: dict[str, str]):
         system = ANSWER_SYSTEM.format(
             device=device_names.get(state["device_id"], state["device_id"]),
             context=format_context(docs),
-        )
+        ) + follow_up(state)
         out = coerce_answer(
             answer_llm.invoke([("system", system), ("human", state["question"])])
         )
@@ -151,34 +226,89 @@ A device whose room is not recorded could be in any room.
 Devices:
 {devices}"""
 
+RESOLVE_CONTINUES = """
+
+The conversation so far has been about the {name} ({device_id}). A question
+that names no device ("that didn't work", "how do I reset it?") continues that
+conversation: return {device_id}. Return [] only when the question is plainly
+about some other device that is not listed."""
+
+RESOLVE_NOT_HERE = """
+
+The previous question ("{question}") was about a device that is not registered
+in this home. A question that names no device continues that conversation:
+return []."""
+
 
 def make_resolve_device(registry, resolver_llm=None):
     """Registry match first (names, then a named room); the LLM (bound to
     resolver_schema) only when nothing matched, e.g. "the thing on the kitchen
-    ceiling". It is told each device's room."""
+    ceiling". It is told each device's room.
+
+    This is every question's first node, so it also clears what the previous
+    question on the thread left behind (TURN_RESET).
+
+    Follow-ups: a question that names no device continues with the previous
+    turn's device, and searches with the previous question in front of the new
+    one. With a resolver LLM, the LLM decides whether such a question continues
+    the conversation or is about something this home doesn't have.
+    """
+
+    def ask_llm(question: str, carried: str | None, last=None) -> list[str] | None:
+        listing = "\n".join(
+            f"- {d.id}: {d.name} ({d.type}), room: {d.room or 'not recorded'}"
+            for d in registry
+        )
+        system = RESOLVE_PROMPT.format(devices=listing)
+        if carried:
+            system += RESOLVE_CONTINUES.format(
+                name=registry.get(carried).name, device_id=carried
+            )
+        elif last and last["outcome"] == "not_in_home":
+            system += RESOLVE_NOT_HERE.format(question=last["question"])
+        out = resolver_llm.invoke([("system", system), ("human", question)])
+        # a skipped tool call (seen with Gemma) is no verdict, not a crash
+        return list(dict.fromkeys(out.device_ids)) if out is not None else None
 
     def resolve_device(state: QAState) -> dict:
+        history = state.get("history") or []
+        last = history[-1] if history else None
+        carried = last["device_id"] if last else None
+        if carried not in registry:
+            carried = None
         given = state.get("device_id")
-        if given:
+        if given and given != carried:
             # an id the registry doesn't know (Studio, API callers) is not in this home
-            return {} if given in registry else {"device_id": None, "candidates": []}
-        matches = [d.id for d in registry.match(state["question"])]
-        if not matches and resolver_llm is not None:
-            listing = "\n".join(
-                f"- {d.id}: {d.name} ({d.type}), room: {d.room or 'not recorded'}"
-                for d in registry
-            )
-            out = resolver_llm.invoke(
-                [
-                    ("system", RESOLVE_PROMPT.format(devices=listing)),
-                    ("human", state["question"]),
-                ]
-            )
-            # a skipped tool call (seen with Gemma) means no device, not a crash
-            matches = list(dict.fromkeys(out.device_ids)) if out is not None else []
-        if len(matches) == 1:
-            return {"device_id": matches[0], "candidates": []}
-        return {"device_id": None, "candidates": matches}
+            unknown = {} if given in registry else {"device_id": None}
+            return {**TURN_RESET, **unknown}
+        # `given` is now empty, or the previous turn's device: named again, or
+        # left in the thread by a caller that sent only the question. Either
+        # way a device named in the question wins.
+        question = state["question"]
+        matches = [d.id for d in registry.match(question)]
+        continues = False
+        if len(matches) > 1 and carried in matches:
+            # "the light" in a conversation about one of the lights is that light
+            matches, continues = [carried], True
+        elif len(matches) > 1 and carried and not registry.names_one(question):
+            # a shared word, in a conversation about some other device: it may
+            # be that device's light or one of the lights, so offer it first
+            matches = [carried, *matches]
+        elif not matches and given:
+            matches, continues = [given], True
+        elif not matches and carried:
+            asked = ask_llm(question, carried) if resolver_llm is not None else None
+            matches = [carried] if asked is None else asked
+            continues = matches == [carried]
+        elif not matches and resolver_llm is not None:
+            matches = ask_llm(question, None, last) or []
+        if len(matches) != 1:
+            return {**TURN_RESET, "device_id": None, "candidates": matches}
+        out = {**TURN_RESET, "device_id": matches[0]}
+        if continues:
+            # "what next?" finds nothing by itself: search with what it follows
+            out["query"] = f"{last['question']} {question}"
+        return out
 
     return resolve_device
 
@@ -242,7 +372,7 @@ Answer true only if the excerpts state what is needed. Topic overlap is not enou
 Set needs_diagram when the question is about where something is, how parts are laid
 out or connected, or what a labelled part is called.
 
-Question: {question}
+{conversation}Question: {question}
 
 Excerpts:
 {context}"""
@@ -261,6 +391,7 @@ def make_grade(grader_llm, device_names: dict[str, str]):
         out: GradeOut | None = grader_llm.invoke(
             GRADE_PROMPT.format(
                 device=device_names.get(state["device_id"], state["device_id"]),
+                conversation=before_question(state),
                 question=state["question"],
                 context=format_context(docs),
             )
@@ -307,7 +438,7 @@ The last search missed because: {reason}
 Use the words a manual would use (e.g. "status light", "pairing mode", "reset").
 Reply with the query only.
 
-Question: {question}
+{conversation}Question: {question}
 Previous query: {query}"""
 
 
@@ -316,6 +447,7 @@ def make_rewrite(chat_llm):
         reply = chat_llm.invoke(
             REWRITE_PROMPT.format(
                 reason=state["grade"]["reason"],
+                conversation=before_question(state),
                 question=state["question"],
                 query=state.get("query") or state["question"],
             )
@@ -392,7 +524,7 @@ def make_diagram(vision_llm, device_names: dict[str, str], fallback_llm=None):
         system = DIAGRAM_SYSTEM.format(
             device=device_names.get(state["device_id"], state["device_id"]),
             context=format_context(docs),
-        )
+        ) + follow_up(state)
         b64 = base64.b64encode(Path(image).read_bytes()).decode()
         message = HumanMessage(
             content=[

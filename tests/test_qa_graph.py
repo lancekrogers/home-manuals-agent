@@ -352,3 +352,218 @@ def test_llm_resolver_is_told_each_device_room():
     system = resolver.prompts[0][0][1]
     assert "lamp-b: Table lamp (speaker lamp), room: Main Bedroom" in system
     assert "roam-2: Sonos Roam 2 (speaker), room: not recorded" in system
+
+
+# --- follow-up questions on one thread ----------------------------------------
+
+
+def ask(graph, cfg, question, device_id=None):
+    """One turn, the way the CLI sends it: device_id is always present."""
+    return graph.invoke({"question": question, "device_id": device_id}, cfg)
+
+
+def test_follow_up_without_a_device_reuses_the_last_one():
+    graph, parts = make()
+    cfg = config()
+    ask(graph, cfg, "Govee ceiling light won't join Wi-Fi?")
+    out = ask(graph, cfg, "That didn't work. What next?")
+    assert out["device_id"] == "light-a" and out["outcome"] == "answered"
+    device, query = parts["index"].calls[-1]
+    assert device == "light-a"
+    # the search carries the earlier question, or "what next" retrieves nothing useful
+    assert "Govee ceiling light won't join Wi-Fi?" in query and "What next?" in query
+
+
+def test_follow_up_that_names_another_device_switches():
+    graph, parts = make()
+    cfg = config()
+    ask(graph, cfg, "Govee ceiling light won't join Wi-Fi?")
+    out = ask(graph, cfg, "How do I pair the Roam 2?")
+    assert out["device_id"] == "roam-2"
+    assert parts["index"].calls[-1] == ("roam-2", "How do I pair the Roam 2?")
+
+
+def test_device_left_in_the_thread_does_not_beat_one_named_in_the_question():
+    """A caller that sends only the question on an existing thread (Studio)
+    leaves the previous turn's device_id in state."""
+    graph, _ = make()
+    cfg = config()
+    graph.invoke({"question": "Govee ceiling light won't join Wi-Fi?"}, cfg)
+    out = graph.invoke({"question": "How do I pair the Roam 2?"}, cfg)
+    assert out["device_id"] == "roam-2"
+    again = graph.invoke({"question": "And how do I turn it off?"}, cfg)
+    assert again["device_id"] == "roam-2"
+
+
+def test_second_turn_starts_clean():
+    """Nothing from a refused first turn (retries, rewritten query, documents,
+    grade) may leak into the next question on the thread."""
+    grader = Scripted(FAIL, FAIL, FAIL, PASS)
+    graph, parts = make(grader=grader, rewrite=Scripted("battery life"))
+    cfg = config()
+    first = ask(graph, cfg, "Govee ceiling light battery?")
+    assert first["outcome"] == "refused" and first["retries"] == 2
+    seen = nodes(
+        graph, {"question": "Govee ceiling light Wi-Fi?", "device_id": None}, cfg
+    )
+    assert seen == ["resolve_device", "retrieve", "grade", "answer"]
+    second = graph.get_state(cfg).values
+    assert second["outcome"] == "answered" and second["retries"] == 0
+    assert second["queries_tried"] == [] and not second.get("query")
+    assert parts["index"].calls[-1] == ("light-a", "Govee ceiling light Wi-Fi?")
+
+
+def test_interrupted_turn_does_not_show_the_previous_answer():
+    graph, _ = make()
+    cfg = config()
+    ask(graph, cfg, "How do I pair the Roam 2?")
+    graph.invoke({"question": "the light won't connect", "device_id": None}, cfg)
+    assert graph.get_state(cfg).next == ("clarify",)
+    waiting = graph.get_state(cfg).values
+    assert not waiting.get("answer") and waiting.get("outcome") is None
+    assert waiting.get("citations") == []
+
+
+def test_follow_up_after_refusal_keeps_the_device():
+    graph, _ = make(grader=Scripted(FAIL, FAIL, FAIL, PASS))
+    cfg = config()
+    assert ask(graph, cfg, "Govee ceiling light battery?")["outcome"] == "refused"
+    out = ask(graph, cfg, "OK, what about the warranty?")
+    assert out["device_id"] == "light-a" and out["outcome"] == "answered"
+
+
+def test_follow_up_after_not_in_home_has_no_device_to_reuse():
+    graph, parts = make()
+    cfg = config()
+    assert ask(graph, cfg, "my thermostat shows E3")["outcome"] == "not_in_home"
+    out = ask(graph, cfg, "How do I reset it?")
+    assert out["outcome"] == "not_in_home" and parts["index"].calls == []
+
+
+def test_resolver_decides_whether_a_vague_question_continues_the_conversation():
+    Schema = resolver_schema(["light-a", "lamp-b", "roam-2"])
+    resolver = Scripted(Schema(device_ids=["light-a"]), Schema(device_ids=[]))
+    graph, _ = make(resolver=resolver)
+    cfg = config()
+    ask(graph, cfg, "Govee ceiling light won't join Wi-Fi?")
+    assert ask(graph, cfg, "That didn't work. What next?")["device_id"] == "light-a"
+    system = resolver.prompts[0][0][1]
+    assert "so far has been about the Govee ceiling light (light-a)" in system
+    # a new topic the registry doesn't have is not forced onto the last device
+    assert ask(graph, cfg, "my thermostat shows E3")["outcome"] == "not_in_home"
+
+
+def test_resolver_that_gives_no_verdict_falls_back_to_the_last_device():
+    graph, _ = make(resolver=Scripted(None))
+    cfg = config()
+    ask(graph, cfg, "Govee ceiling light won't join Wi-Fi?")
+    assert ask(graph, cfg, "That didn't work. What next?")["device_id"] == "light-a"
+
+
+def test_answer_and_grade_see_the_conversation_about_this_device_only():
+    answer_llm = Scripted(answer("Power-cycle the router."), answer("Reset it."))
+    grader = Scripted(PASS)
+    graph, _ = make(answer_llm=answer_llm, grader=grader)
+    cfg = config()
+    ask(graph, cfg, "Govee ceiling light won't join Wi-Fi?")
+    ask(graph, cfg, "That didn't work. What next?")
+    system = answer_llm.prompts[1][0][1]
+    assert "User: Govee ceiling light won't join Wi-Fi?" in system
+    assert "Assistant: Power-cycle the router." in system
+    assert "Govee ceiling light won't join Wi-Fi?" in grader.prompts[1]
+    ask(graph, cfg, "How do I pair the Roam 2?")
+    assert "Govee" not in answer_llm.prompts[2][0][1].split("Manual excerpts:")[1]
+    assert "Earlier in this conversation" not in grader.prompts[2]
+
+
+def test_first_turn_prompts_are_unchanged_by_history_support():
+    """Single questions (and every eval row) must see the same prompts as before."""
+    answer_llm, grader = Scripted(answer("Use 2.4GHz")), Scripted(PASS)
+    graph, _ = make(answer_llm=answer_llm, grader=grader)
+    ask(graph, config(), "Govee ceiling light Wi-Fi?")
+    assert "conversation" not in answer_llm.prompts[0][0][1].lower()
+    assert answer_llm.prompts[0][0][1].endswith("[1] (m.pdf#p6) Use 2.4GHz")
+    assert "conversation" not in grader.prompts[0].lower()
+
+
+def test_history_is_capped_in_turns_and_answer_length():
+    from hma.qa.nodes import MAX_ANSWER_CHARS, MAX_TURNS
+
+    graph, _ = make(answer_llm=Scripted(answer("x" * 5000)))
+    cfg = config()
+    for n in range(MAX_TURNS + 3):
+        ask(graph, cfg, f"Govee ceiling light question {n}?")
+    history = graph.get_state(cfg).values["history"]
+    assert len(history) == MAX_TURNS
+    assert history[-1]["question"] == f"Govee ceiling light question {MAX_TURNS + 2}?"
+    assert all(len(t["answer"]) <= MAX_ANSWER_CHARS for t in history)
+    assert history[-1] == {
+        "question": history[-1]["question"],
+        "device_id": "light-a",
+        "outcome": "answered",
+        "answer": "x" * MAX_ANSWER_CHARS,
+    }
+
+
+def test_history_given_as_input_is_used_on_a_fresh_thread():
+    """Eval rows carry their earlier turns as input."""
+    graph, parts = make()
+    earlier = {
+        "question": "Govee ceiling light won't join Wi-Fi?",
+        "device_id": "light-a",
+        "outcome": "answered",
+        "answer": "Use 2.4GHz.",
+    }
+    out = graph.invoke(
+        {
+            "question": "Still nothing. What next?",
+            "device_id": None,
+            "history": [earlier],
+        },
+        config(),
+    )
+    assert out["device_id"] == "light-a"
+    assert "won't join Wi-Fi?" in parts["index"].calls[-1][1]
+
+
+def test_shared_name_in_a_follow_up_means_the_device_already_under_discussion():
+    """ "The light" matches two devices, but not in the middle of a conversation
+    about one of them."""
+    graph, _ = make()
+    cfg = config()
+    ask(graph, cfg, "Govee ceiling light won't join Wi-Fi?")
+    out = ask(graph, cfg, "The light still won't connect. What next?")
+    assert out["device_id"] == "light-a" and out["outcome"] == "answered"
+    # outside that conversation the same words still ask which light
+    fresh = graph.invoke(
+        {"question": "The light still won't connect. What next?"},
+        config(),
+        version="v2",
+    )
+    assert sorted(fresh.interrupts[0].value["candidates"]) == ["lamp-b", "light-a"]
+
+
+def test_resolver_is_told_when_the_conversation_is_about_a_device_not_here():
+    Schema = resolver_schema(["light-a", "lamp-b", "roam-2"])
+    resolver = Scripted(Schema(device_ids=[]))
+    graph, _ = make(resolver=resolver)
+    cfg = config()
+    ask(graph, cfg, "my thermostat shows E3")
+    assert ask(graph, cfg, "How do I clear that code?")["outcome"] == "not_in_home"
+    system = resolver.prompts[1][0][1]
+    assert 'The previous question ("my thermostat shows E3")' in system
+    assert "not registered" in system
+
+
+def test_shared_name_in_a_conversation_about_another_device_offers_that_device_too():
+    """After a Roam 2 question, "the light" could be the Roam's status light or
+    one of the two lights: ask, with the device under discussion first."""
+    graph, _ = make()
+    cfg = config()
+    ask(graph, cfg, "How do I pair the Roam 2?")
+    out = graph.invoke(
+        {"question": "What does the light mean?", "device_id": None}, cfg, version="v2"
+    )
+    assert out.interrupts[0].value["candidates"] == ["roam-2", "light-a", "lamp-b"]
+    done = graph.invoke(Command(resume="roam-2"), cfg)
+    assert done["device_id"] == "roam-2" and done["outcome"] == "answered"
