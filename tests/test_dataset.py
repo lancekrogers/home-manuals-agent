@@ -41,6 +41,12 @@ def test_row_shape(row):
 
 
 @pytest.mark.parametrize("row", ROWS, ids=_ids(ROWS))
+def test_every_row_says_who_checked_it(row):
+    """A promoted draft ("unreviewed ...") can't land in the dataset as it is."""
+    assert row["metadata"]["checked_by"].startswith(("agent", "human"))
+
+
+@pytest.mark.parametrize("row", ROWS, ids=_ids(ROWS))
 def test_answered_rows_cite_pages(row):
     out = row["outputs"]
     if out["outcome"] == "answered":

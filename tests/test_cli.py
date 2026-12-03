@@ -127,3 +127,65 @@ def test_paths_given_on_the_command_line_are_read_from_the_shell_directory(tmp_p
     assert project_location("https://x.test/a.pdf", outside, home) == (
         "https://x.test/a.pdf"
     )
+
+
+FINAL = {
+    "question": "Which Wi-Fi band?",
+    "device_id": "hue-bridge",
+    "answer": "2.4GHz.",
+    "citations": [{"source_id": "s1", "origin": "m.pdf#p5", "page_number": 5}],
+    "outcome": "answered",
+}
+
+
+class OneAnswer:
+    """A graph that answers at once, the way the CLI reads it."""
+
+    def stream(self, payload, config, stream_mode):
+        yield {"resolve_device": {}}
+        yield {"retrieve": {"documents": []}}
+        yield {"answer": FINAL}
+
+    def get_state(self, config):
+        from types import SimpleNamespace
+
+        return SimpleNamespace(values=FINAL)
+
+
+def test_each_question_is_logged_for_later_promotion(project, monkeypatch, capsys):
+    import json
+
+    monkeypatch.setattr("hma.app.qa_graph", lambda **kwargs: OneAnswer())
+    monkeypatch.setattr("hma.cli.asks_path", lambda: project / "data" / "asks.jsonl")
+    assert main(["ask", "Which Wi-Fi band?"]) == 0
+    assert main(["ask", "Which Wi-Fi band?", "--device", "hue-bridge"]) == 0
+    first, second = [
+        json.loads(line)
+        for line in (project / "data" / "asks.jsonl").read_text().splitlines()
+    ]
+    assert first["question"] == "Which Wi-Fi band?" and first["device_given"] is None
+    assert first["device_id"] == "hue-bridge" and first["outcome"] == "answered"
+    assert first["path"] == ["resolve_device", "retrieve", "answer"]
+    assert first["citations"] == [{"origin": "m.pdf#p5", "page_number": 5}]
+    assert second["device_given"] == "hue-bridge"
+
+
+def test_promoted_question_is_a_draft_row_that_still_needs_review(project):
+    from evals.promote import draft_row
+
+    logged = {
+        "question": "Which Wi-Fi band?",
+        "device_given": None,
+        "device_id": "hue-bridge",
+        "outcome": "answered",
+        "answer": "2.4GHz.",
+        "citations": [{"origin": "m.pdf#p5", "page_number": 5}],
+        "path": ["resolve_device", "retrieve", "grade", "answer"],
+    }
+    row = draft_row(logged)
+    assert row["inputs"] == {"question": "Which Wi-Fi band?"}
+    assert row["outputs"]["answer"] == "2.4GHz." and row["outputs"]["citations"]
+    assert row["metadata"]["checked_by"].startswith("unreviewed")
+    assert row["metadata"]["category"] == "TODO"
+    pinned = draft_row({**logged, "device_given": "hue-bridge"})
+    assert pinned["inputs"]["device_id"] == "hue-bridge"

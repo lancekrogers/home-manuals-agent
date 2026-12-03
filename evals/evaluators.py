@@ -2,8 +2,13 @@
 
 from __future__ import annotations
 
+import json
 import re
 from functools import cache
+
+from pydantic import BaseModel, Field
+
+from evals.compare import JUDGE_ERROR
 
 
 def _norm(text: str) -> str:
@@ -190,48 +195,74 @@ def diagram(outputs: dict, reference_outputs: dict) -> dict:
     }
 
 
-@cache
-def _correctness_judge():
-    from openevals.llm import create_llm_as_judge
-    from openevals.prompts import CORRECTNESS_PROMPT
+# --- LLM judges ---------------------------------------------------------------
+#
+# Each judge is an openevals LLM-as-judge. A local judge model sometimes writes
+# its analysis as prose and never calls the structured-output tool; openevals
+# then raises TypeError (it indexes None). In present-008-a5fe464d that lost 8
+# of 48 RAG verdicts. So a missing verdict is retried once another way: the
+# same prompt with a typed schema, and if the judge still answers in prose, a
+# short follow-up asking it to record the verdict its own analysis reached.
+# What is still missing after that is recorded as a judge error, which the
+# run reports by row instead of leaving it out of the average unnoticed.
 
-    from hma.app import settings
-    from hma.config import judge_model, structured_kwargs
 
-    s = settings()
-    return create_llm_as_judge(
-        prompt=CORRECTNESS_PROMPT,
-        judge=judge_model(s),
-        feedback_key="correctness",
-        structured_output_kwargs=structured_kwargs(s.judge_model),
+class Verdict(BaseModel):
+    """The verdict of an evaluation."""
+
+    reasoning: str = Field(description="A short explanation of the verdict")
+    score: bool = Field(
+        description="True if the criteria in the prompt are met, false otherwise"
     )
 
 
-def correctness(inputs: dict, outputs: dict, reference_outputs: dict) -> dict:
-    """LLM-as-judge: is the answer right, compared with the reference answer?
+RECORD_PROMPT = """You evaluated something and wrote the analysis below, but did not record a verdict.
+Record the verdict that analysis reaches: score true if it concludes the criteria
+were met, false if it concludes they were not.
 
-    Rows whose reference is a refusal are left to the `refusal` evaluator: the
-    judge marked a correct refusal "incomplete" when audited by hand.
-    """
-    if reference_outputs.get("outcome") == "refused":
-        return {"key": "correctness", "score": None, "comment": "scored by refusal"}
-    result = _correctness_judge()(
-        inputs={"question": inputs["question"]},
-        outputs={"answer": outputs.get("answer", "")},
-        reference_outputs={"answer": reference_outputs["answer"]},
-    )
+Analysis:
+{analysis}"""
+
+
+def typed_verdict(llm, prompt: str) -> Verdict | None:
+    """The retry. `llm` is the judge bound to Verdict with include_raw=True."""
+    out = llm.invoke(prompt)
+    if out.get("parsed") is not None:
+        return out["parsed"]
+    text = getattr(out.get("raw"), "content", "")
+    if not isinstance(text, str) or not text.strip():
+        return None
+    return llm.invoke(RECORD_PROMPT.format(analysis=text)).get("parsed")
+
+
+def run_judge(key: str, judge, retry) -> dict:
+    """`judge()` is the openevals call; `retry()` returns a Verdict or None."""
+    try:
+        result = judge()
+    except TypeError:  # openevals read a field of the verdict it didn't get
+        result = None
+    if result is not None:
+        return {
+            "key": key,
+            "score": int(bool(result["score"])),
+            "comment": result.get("comment"),
+        }
+    verdict = retry()
+    if verdict is None:
+        return {
+            "key": key,
+            "score": None,
+            "comment": f"{JUDGE_ERROR}: no verdict from the judge after a retry",
+        }
     return {
-        "key": "correctness",
-        "score": int(bool(result["score"])),
-        "comment": result.get("comment"),
+        "key": key,
+        "score": int(verdict.score),
+        "comment": f"(second attempt) {verdict.reasoning}",
     }
 
 
-# --- RAG judges and trajectory ------------------------------------------------
-
-
 @cache
-def _rag_judge(prompt_name: str, key: str):
+def _judge(prompt_name: str, key: str):
     from openevals import prompts
     from openevals.llm import create_llm_as_judge
 
@@ -244,6 +275,47 @@ def _rag_judge(prompt_name: str, key: str):
         judge=judge_model(s),
         feedback_key=key,
         structured_output_kwargs=structured_kwargs(s.judge_model),
+    )
+
+
+@cache
+def _typed_judge():
+    from hma.app import settings
+    from hma.config import structured
+
+    return structured(settings().judge_model, Verdict, include_raw=True)
+
+
+def _judged(prompt_name: str, key: str, **params) -> dict:
+    """Score with the openevals prompt `prompt_name`, filled with `params`."""
+
+    def retry():
+        from openevals import prompts
+
+        text = {
+            k: v if isinstance(v, str) else json.dumps(v) for k, v in params.items()
+        }
+        return typed_verdict(
+            _typed_judge(), getattr(prompts, prompt_name).format(**text)
+        )
+
+    return run_judge(key, lambda: _judge(prompt_name, key)(**params), retry)
+
+
+def correctness(inputs: dict, outputs: dict, reference_outputs: dict) -> dict:
+    """LLM-as-judge: is the answer right, compared with the reference answer?
+
+    Rows whose reference is a refusal are left to the `refusal` evaluator: the
+    judge marked a correct refusal "incomplete" when audited by hand.
+    """
+    if reference_outputs.get("outcome") == "refused":
+        return {"key": "correctness", "score": None, "comment": "scored by refusal"}
+    return _judged(
+        "CORRECTNESS_PROMPT",
+        "correctness",
+        inputs={"question": inputs["question"]},
+        outputs={"answer": outputs.get("answer", "")},
+        reference_outputs={"answer": reference_outputs["answer"]},
     )
 
 
@@ -266,14 +338,12 @@ def groundedness(inputs: dict, outputs: dict) -> dict:
             "score": None,
             "comment": "no answer from documents",
         }
-    result = _rag_judge("RAG_GROUNDEDNESS_PROMPT", "groundedness")(
-        context="\n\n".join(outputs["documents"]), outputs=outputs["answer"]
+    return _judged(
+        "RAG_GROUNDEDNESS_PROMPT",
+        "groundedness",
+        context="\n\n".join(outputs["documents"]),
+        outputs=outputs["answer"],
     )
-    return {
-        "key": "groundedness",
-        "score": int(bool(result["score"])),
-        "comment": result.get("comment"),
-    }
 
 
 def retrieval_relevance(inputs: dict, outputs: dict, reference_outputs: dict) -> dict:
@@ -300,14 +370,12 @@ def retrieval_relevance(inputs: dict, outputs: dict, reference_outputs: dict) ->
             "score": 0,
             "comment": "nothing retrieved",
         }
-    result = _rag_judge("RAG_RETRIEVAL_RELEVANCE_PROMPT", "retrieval_relevance")(
-        inputs=inputs["question"], context="\n\n".join(outputs["documents"])
+    return _judged(
+        "RAG_RETRIEVAL_RELEVANCE_PROMPT",
+        "retrieval_relevance",
+        inputs=inputs["question"],
+        context="\n\n".join(outputs["documents"]),
     )
-    return {
-        "key": "retrieval_relevance",
-        "score": int(bool(result["score"])),
-        "comment": result.get("comment"),
-    }
 
 
 ANSWER = ["resolve_device", "retrieve", "grade"]
@@ -347,9 +415,11 @@ def trajectory(outputs: dict, reference_outputs: dict) -> dict:
 
 
 def refusal_names_search(outputs: dict, reference_outputs: dict) -> dict:
-    """A refusal should name what the agent searched for.
+    """A refusal should name what the agent searched for, so the user can see
+    what was tried and rephrase.
 
-    Helps pairing spot when a refusal loses the list of queries tried.
+    Only refusals that searched: a device with no manual retrieves nothing,
+    so there are no queries to list and the answer says that instead.
     """
     expected = reference_outputs.get("outcome")
     if expected != "refused":
@@ -357,6 +427,12 @@ def refusal_names_search(outputs: dict, reference_outputs: dict) -> dict:
             "key": "refusal_names_search",
             "score": None,
             "comment": "not a refusal",
+        }
+    if outputs.get("outcome") == "refused" and outputs.get("documents") == []:
+        return {
+            "key": "refusal_names_search",
+            "score": None,
+            "comment": "nothing was retrieved, so nothing to list",
         }
     answer = outputs.get("answer", "")
     ok = "searched for" in answer.lower()

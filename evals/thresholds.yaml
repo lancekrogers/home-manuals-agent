@@ -1,0 +1,17 @@
+# Minimum mean score per evaluator. `just eval` exits 1 when a run falls below
+# any of them, or when a row ends without an outcome.
+#
+# Set from experiment present-008-a5fe464d (40 rows, 2026-12-01). Code checks
+# sit at their measured value. The three LLM judges and `trajectory` allow one
+# more miss than that run had, so one changed verdict doesn't fail a run; a
+# second one does. Raise a value when a run earns it.
+must_include: 1.0
+device_resolution: 1.0
+refusal: 1.0
+citations: 1.0
+diagram: 1.0
+refusal_names_search: 1.0
+trajectory: 0.95          # measured 0.975 (39 of 40)
+correctness: 0.94         # measured 0.971 (33 of 34)
+groundedness: 0.90        # measured 0.952 (20 of 21)
+retrieval_relevance: 0.94 # measured 1.00 (19 of 19)

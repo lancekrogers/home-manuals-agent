@@ -5,6 +5,10 @@
 LangSmith off: Examples come from dataset.jsonl, nothing is uploaded,
 and results are saved to data/experiments/<experiment>.jsonl. LangSmith on:
 the hma-<split> dataset is used and results upload.
+
+Exits 1 when an evaluator's mean is below its value in thresholds.yaml or a
+row ended without an outcome. Judge errors are listed by row. Compare two
+runs with `just eval-compare <a> <b>`.
 """
 
 from __future__ import annotations
@@ -13,7 +17,11 @@ import argparse
 import json
 import uuid
 from collections import defaultdict
+from pathlib import Path
 
+import yaml
+
+from evals.compare import check, judge_errors
 from evals.dataset import load_rows, row_key
 from evals.evaluators import (
     citations,
@@ -41,6 +49,7 @@ EVALUATORS = [
     retrieval_relevance,
     refusal_names_search,
 ]
+THRESHOLDS = Path(__file__).with_name("thresholds.yaml")
 
 
 def _examples(rows):
@@ -125,7 +134,9 @@ def main(argv=None) -> int:
     parser = argparse.ArgumentParser(prog="python -m evals.run")
     parser.add_argument("--split", default="thin", choices=["thin", "full"])
     parser.add_argument("--prefix", default=None)
+    parser.add_argument("--thresholds", default=str(THRESHOLDS))
     args = parser.parse_args(argv)
+    thresholds = yaml.safe_load(Path(args.thresholds).read_text()) or {}
     name, rows = run(args.split, args.prefix or f"{args.split}-run")
     print(f"\nexperiment: {name} ({len(rows)} rows)")
     for key, (mean, n) in summary(rows).items():
@@ -135,7 +146,18 @@ def main(argv=None) -> int:
         print(
             f"  [{row['metadata']['category']}] {marks} | {row['inputs']['question'][:60]}"
         )
-    return 0
+    errors = judge_errors(rows)
+    print(f"\njudge errors: {len(errors)}")
+    for key, question, comment in errors:
+        print(f"  {key}: {question} ({comment})")
+    problems = check(rows, thresholds)
+    if not problems:
+        print("all thresholds met")
+        return 0
+    print("FAILED")
+    for problem in problems:
+        print(f"  {problem}")
+    return 1
 
 
 if __name__ == "__main__":

@@ -44,6 +44,22 @@ eval-pytest:
 eval prefix="full":
     uv run python -m evals.run --split full --prefix {{prefix}}
 
+# Compare two experiments in data/experiments (name, unique prefix or path)
+eval-compare a b:
+    uv run python -m evals.compare "{{a}}" "{{b}}"
+
+# Turn a logged question into a draft dataset row: n-th most recent, or "list"
+promote-ask which="1":
+    uv run python -m evals.promote "{{which}}"
+
+# Print dataset rows for a person to check against the manual pages
+review-sample n="10":
+    uv run python -m evals.review sample {{n}}
+
+# Record that a person checked a dataset row
+mark-reviewed key name:
+    uv run python -m evals.review mark "{{key}}" "{{name}}"
+
 # Open LangGraph Studio
 studio:
     uv run langgraph dev

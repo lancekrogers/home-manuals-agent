@@ -36,10 +36,12 @@ def cmd_ask(args) -> int:
     config = {"configurable": {"thread_id": str(uuid.uuid4())}}
     payload = {"question": args.question, "device_id": args.device}
     final: dict = {}
+    path: list[str] = []
     while True:
         interrupted = None
         for update in graph.stream(payload, config, stream_mode="updates"):
             for node, values in update.items():
+                path.append(node)
                 if node == "__interrupt__":
                     interrupted = values[0].value
                 elif args.trace:
@@ -57,7 +59,39 @@ def cmd_ask(args) -> int:
         print(f"  source: {c['origin']} (page {c['page_number']})")
     show_diagram(final.get("diagram_image_path"), open_it=args.open)
     print(f"outcome: {final.get('outcome')}")
+    log_ask(args, final, path)
     return 0
+
+
+def asks_path() -> Path:
+    from hma.app import settings
+
+    return settings().data_dir / "asks.jsonl"
+
+
+def log_ask(args, final: dict, path: list[str]) -> None:
+    """Append the question and what happened to data/asks.jsonl (local, not in
+    git). Real questions are the best source of new eval rows: `just
+    promote-ask` turns one into a draft dataset row."""
+    from datetime import datetime
+
+    entry = {
+        "asked": datetime.now().isoformat(timespec="seconds"),
+        "question": args.question,
+        "device_given": args.device,
+        "device_id": final.get("device_id"),
+        "outcome": final.get("outcome"),
+        "answer": final.get("answer", ""),
+        "citations": [
+            {"origin": c["origin"], "page_number": c["page_number"]}
+            for c in final.get("citations", [])
+        ],
+        "path": path,
+    }
+    log = asks_path()
+    log.parent.mkdir(parents=True, exist_ok=True)
+    with open(log, "a") as f:
+        f.write(json.dumps(entry) + "\n")
 
 
 OPENERS = {"darwin": ["open"], "win32": ["cmd", "/c", "start", ""]}
