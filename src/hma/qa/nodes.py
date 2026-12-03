@@ -256,6 +256,14 @@ that names no device ("that didn't work", "how do I reset it?") continues that
 conversation: return {device_id}. Return [] only when the question is plainly
 about some other device that is not listed."""
 
+RESOLVE_SHARED_WORD = """
+
+The conversation so far has been about the {name} ({device_id}). The question
+uses a word that also fits {others}. If it is still about the {name} (one of
+its lights, buttons or parts, or the step just tried), return {device_id}. If
+it has plainly moved on to one of the others, return that one. If you can't
+tell, return every device it could mean."""
+
 RESOLVE_NOT_HERE = """
 
 The previous question ("{question}") was about a device that is not registered
@@ -274,16 +282,26 @@ def make_resolve_device(registry, resolver_llm=None):
     Follow-ups: a question that names no device continues with the previous
     turn's device, and searches with the previous question in front of the new
     one. With a resolver LLM, the LLM decides whether such a question continues
-    the conversation or is about something this home doesn't have.
+    the conversation or is about something this home doesn't have, and whether
+    a word several devices share ("the light") still means the device under
+    discussion.
     """
 
-    def ask_llm(question: str, carried: str | None, last=None) -> list[str] | None:
+    def ask_llm(
+        question: str, carried: str | None, last=None, shared: list[str] | None = None
+    ) -> list[str] | None:
         listing = "\n".join(
             f"- {d.id}: {d.name} ({d.type}), room: {d.room or 'not recorded'}"
             for d in registry
         )
         system = RESOLVE_PROMPT.format(devices=listing)
-        if carried:
+        if carried and shared:
+            system += RESOLVE_SHARED_WORD.format(
+                name=registry.get(carried).name,
+                device_id=carried,
+                others=", ".join(shared),
+            )
+        elif carried:
             system += RESOLVE_CONTINUES.format(
                 name=registry.get(carried).name, device_id=carried
             )
@@ -314,9 +332,19 @@ def make_resolve_device(registry, resolver_llm=None):
             # "the light" in a conversation about one of the lights is that light
             matches, continues = [carried], True
         elif len(matches) > 1 and carried and not registry.names_one(question):
-            # a shared word, in a conversation about some other device: it may
-            # be that device's light or one of the lights, so offer it first
-            matches = [carried, *matches]
+            # a shared word, in a conversation about some other device: "the
+            # third light is still off" may be that device's light or one of
+            # the lights. The resolver decides; when it can't, ask, with the
+            # device under discussion first.
+            offered = [carried, *matches]
+            asked = (
+                ask_llm(question, carried, shared=matches)
+                if resolver_llm is not None
+                else None
+            )
+            decided = asked is not None and len(asked) == 1 and asked[0] in offered
+            matches = asked if decided else offered
+            continues = matches == [carried]
         elif not matches and given:
             matches, continues = [given], True
         elif not matches and carried:
