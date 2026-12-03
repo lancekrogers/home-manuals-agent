@@ -4,15 +4,18 @@ their manuals come from. Paths in it are relative to the project directory."""
 from __future__ import annotations
 
 import re
-from dataclasses import asdict, dataclass, field
+from dataclasses import asdict, dataclass, field, replace
 from datetime import date
 from pathlib import Path
 
 import yaml
 
+from hma.records import sha256_hex
+
 DEFAULT_PATH = Path("registry/home.yaml")
 HEADER = "# Device registry: the devices in this home and their manual sources.\n"
 SOURCE_TYPES = {"pdf", "web", "photo"}
+DEVICE_ID = re.compile(r"[a-z0-9]+(-[a-z0-9]+)*")
 
 
 class RegistryError(ValueError):
@@ -26,6 +29,22 @@ class Source:
     added: str
     pages: str | None = None  # "3-7"; PDF only
     vision: bool = False  # transcribe page images even when a text layer exists
+    url: str | None = None  # where a PDF was downloaded from
+    # pdf, photo: sha256 of the file bytes. web: sha256 of the extracted text,
+    # which is how `hma refresh` sees that a page changed.
+    sha256: str | None = None
+
+    @property
+    def local_only(self) -> bool:
+        """A file with no URL to fetch it from again: it exists only on this machine."""
+        return self.type != "web" and not self.url
+
+    @property
+    def source_id(self) -> str | None:
+        """The id its chunks carry in the index, when it can be known from here."""
+        if self.type == "web":
+            return sha256_hex(self.location)[:16]
+        return self.sha256[:16] if self.sha256 else None
 
 
 @dataclass
@@ -111,12 +130,51 @@ class Registry:
         return sorted({d.type for d in self})
 
     def add_source(self, device_id: str, source: Source) -> bool:
-        """Record a source on a device; False if it was already there."""
+        """Record a source on a device; False if it was already there. A source
+        that is already there is updated in place and keeps its `added` date."""
         device = self.get(device_id)
-        if any(s.location == source.location for s in device.sources):
-            return False
+        for n, existing in enumerate(device.sources):
+            if existing.location == source.location:
+                device.sources[n] = replace(source, added=existing.added)
+                return False
         device.sources.append(source)
         return True
+
+    def remove_source(self, device_id: str, location: str) -> Source:
+        device = self.get(device_id)
+        for source in device.sources:
+            if source.location == location:
+                device.sources.remove(source)
+                return source
+        have = ", ".join(s.location for s in device.sources) or "none"
+        raise RegistryError(f"{device_id} has no source {location!r} (it has: {have})")
+
+    def add_device(self, device: Device, *, allow_shared: bool = False) -> None:
+        """Add a device, refusing names that would change how others match.
+
+        A term (id, name, model or alias) that only one device answers to
+        today picks that device outright. Giving the same term to a second
+        device turns every question that uses it into "which one do you
+        mean?", so that needs `allow_shared`.
+        """
+        problems = []
+        if not DEVICE_ID.fullmatch(device.id):
+            problems.append(
+                f"id {device.id!r} must be lowercase letters, digits and hyphens"
+            )
+        if device.id in self.devices:
+            problems.append(f"device {device.id!r} already exists")
+        shared = self._shared_terms()
+        for other in self:
+            for term in device.terms():
+                if term in other.terms() and term not in shared and not allow_shared:
+                    problems.append(
+                        f"{term!r} already means {other.id}; sharing it makes questions "
+                        f"that say only {term!r} ask which device (--allow-shared to accept)"
+                    )
+        if problems:
+            raise RegistryError("can't add device: " + "; ".join(problems))
+        self.devices[device.id] = device
 
     def save(self, path: Path | None = None) -> None:
         path = Path(path or self.path or DEFAULT_PATH)

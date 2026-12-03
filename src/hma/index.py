@@ -94,3 +94,11 @@ class ManualIndex:
 
     def count(self) -> int:
         return len(self.store.get()["ids"])
+
+    def chunk_counts(self) -> dict[tuple[str, str], int]:
+        """Chunks per (device id, source id)."""
+        counts: dict[tuple[str, str], int] = {}
+        for meta in self.store.get(include=["metadatas"])["metadatas"]:
+            key = (meta["device_id"], meta["source_id"])
+            counts[key] = counts.get(key, 0) + 1
+        return counts

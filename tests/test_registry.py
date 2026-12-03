@@ -1,6 +1,6 @@
 import pytest
 
-from hma.registry import Registry, RegistryError, Source, load_registry
+from hma.registry import Device, Registry, RegistryError, Source, load_registry
 
 HOME = load_registry(check_files=False)
 
@@ -84,3 +84,95 @@ def test_add_source_and_save_round_trip(tmp_path):
     assert (
         "not confirmed" in again.get("govee-ceiling-light").notes
     )  # provenance survives saves
+
+
+def blinds(**changes):
+    fields = {
+        "id": "graywind-blinds",
+        "name": "Graywind smart blinds",
+        "type": "blinds",
+        "manufacturer": "Graywind",
+        "model": "58509",
+        "aliases": ["blinds", "shades"],
+        "room": "Office",
+    }
+    return Device(**{**fields, **changes})
+
+
+def home():
+    return load_registry(check_files=False)
+
+
+def test_add_device_round_trips_and_matches(tmp_path):
+    reg = home()
+    reg.add_device(blinds())
+    reg.save(tmp_path / "home.yaml")
+    again = load_registry(tmp_path / "home.yaml", check_files=False)
+    assert again.get("graywind-blinds").room == "Office"
+    assert ids(again.match("the blinds won't go down")) == ["graywind-blinds"]
+    assert ids(again.match("How do I reset the H60A1?")) == ["govee-ceiling-light"]
+
+
+@pytest.mark.parametrize(
+    ("device", "reason"),
+    [
+        (blinds(id="hue-bridge"), "device 'hue-bridge' already exists"),
+        (blinds(id="Graywind Blinds"), "lowercase letters, digits and hyphens"),
+        (blinds(aliases=["hue bridge"]), "'hue bridge' already means hue-bridge"),
+        (blinds(model="H60A1"), "'h60a1' already means govee-ceiling-light"),
+    ],
+)
+def test_add_device_rejects_with_the_reason(device, reason):
+    reg = home()
+    with pytest.raises(RegistryError, match=reason):
+        reg.add_device(device)
+    assert "graywind-blinds" not in reg or device.id != "graywind-blinds"
+
+
+def test_a_term_several_devices_already_share_can_be_reused():
+    reg = home()
+    reg.add_device(blinds(aliases=["light"]))  # the Govee and the lamp share "light"
+    assert "graywind-blinds" in reg
+
+
+def test_allow_shared_accepts_a_colliding_name():
+    reg = home()
+    reg.add_device(blinds(aliases=["hue"]), allow_shared=True)
+    assert ids(reg.match("the hue is offline")) == ["graywind-blinds", "hue-bridge"]
+
+
+def test_source_ids_and_local_only():
+    pdf = Source("pdf", "manuals/x/a.pdf", "2026-12-03", sha256="ab" * 32)
+    assert pdf.source_id == "ab" * 8 and pdf.local_only
+    assert not Source(
+        "pdf", "a.pdf", "2026-12-03", url="https://x.test/a.pdf"
+    ).local_only
+    web = Source("web", "https://x.test/guide", "2026-12-03", sha256="cd" * 32)
+    assert web.source_id != "cd" * 8 and not web.local_only  # keyed by its URL
+    assert Source("photo", "manuals/x/photos", "2026-12-03").source_id is None
+
+
+def test_re_adding_a_source_updates_it_and_keeps_its_date(tmp_path):
+    reg = Registry(list(home()), tmp_path / "out.yaml")
+    first = Source("web", "https://x.test/guide", "2026-12-01", sha256="aa" * 32)
+    later = Source("web", "https://x.test/guide", "2026-12-09", sha256="bb" * 32)
+    assert reg.add_source("hue-bridge", first) is True
+    assert reg.add_source("hue-bridge", later) is False
+    kept = reg.get("hue-bridge").sources[-1]
+    assert (kept.added, kept.sha256) == ("2026-12-01", "bb" * 32)
+
+
+def test_remove_source_names_what_the_device_has():
+    reg = home()
+    with pytest.raises(RegistryError, match="it has: https://www.philips-hue.com"):
+        reg.remove_source("hue-bridge", "manuals/nope.pdf")
+    removed = reg.remove_source("hue-bridge", reg.get("hue-bridge").sources[0].location)
+    assert removed.type == "web" and reg.get("hue-bridge").sources == []
+
+
+def test_registered_pdfs_record_where_they_came_from():
+    """fetch-manuals can rebuild a clone only from what the registry holds."""
+    for device in home():
+        for source in device.sources:
+            if source.type == "pdf":
+                assert source.sha256, f"{device.id}: {source.location} has no sha256"
