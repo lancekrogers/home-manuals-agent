@@ -137,6 +137,41 @@ def citations_for(cited: list[int], documents) -> list[Citation]:
     return out
 
 
+def clean_answer(text: str) -> tuple[str, list[int]]:
+    """An answer without the pieces of the answer schema the model sometimes
+    writes into it, and the excerpt numbers those pieces listed.
+
+    Shapes seen on the local models, each one a test: a "Cited excerpts:"
+    line; <answer>, <cited_excerpts> and <excerpts> tags; a second copy of
+    the answer as JSON in <answer-out>; the whole reply as a JSON object; a
+    tool call whose answer field ends with `", "cited_excerpts": [1]`.
+    """
+    cited: list[int] = []
+
+    def listed(match: re.Match) -> str:
+        cited.extend(int(n) for n in re.findall(r"\d+", match.group("numbers")))
+        return ""
+
+    text = re.sub(r"(?is)<answer-out>.*?</answer-out>", "", text)
+    text = re.sub(
+        r"(?is)<(?P<tag>[a-z_-]*excerpts?)>(?P<numbers>.*?)</(?P=tag)>", listed, text
+    )
+    text = re.sub(
+        r"(?im)^[ \t]*cited[ _]excerpts?:(?P<numbers>[ \t\d\[\],]*)$", listed, text
+    )
+    text = re.sub(
+        r"""(?is)"\s*,\s*"cited_excerpts"\s*:\s*\[?(?P<numbers>[\d,\s]*)\]?\s*\}?\s*$""",
+        listed,
+        text,
+    )
+    text = re.sub(r'''(?is)^\s*\{\s*"answer"\s*:\s*"''', "", text)
+    tagged = re.search(r"(?is)<answer>(.*?)</answer>", text)
+    if tagged and tagged.group(1).strip():
+        text = tagged.group(1)
+    text = re.sub(r"(?i)</?(?:answer|tool_call|[a-z_-]*excerpts?)>", "", text)
+    return text.strip(), cited
+
+
 def coerce_answer(out) -> AnswerOut | None:
     """Normalize a structured-answer call's result.
 
@@ -144,37 +179,25 @@ def coerce_answer(out) -> AnswerOut | None:
     plain text instead of calling the tool (Qwen did, deterministically, for
     "How long does the original Sonos Roam battery last?"), the text becomes
     the answer and its [n] markers become the cited excerpts.
-    Returns None when the text holds no answer.
+    Either way the answer goes through clean_answer. Returns None when
+    nothing is left of it.
     """
-    if out is None or isinstance(out, AnswerOut):
-        return out
-    if out.get("parsed") is not None:
-        return out["parsed"]
+    if out is None:
+        return None
+    if not isinstance(out, AnswerOut) and out.get("parsed") is not None:
+        out = out["parsed"]
+    if isinstance(out, AnswerOut):
+        answer, extra = clean_answer(out.answer)
+        if answer == out.answer:
+            return out
+        cited = list(dict.fromkeys([*out.cited_excerpts, *extra]))
+        return AnswerOut(answer=answer, cited_excerpts=cited) if answer else None
     raw = out.get("raw")
     text = getattr(raw, "content", "") if raw is not None else ""
     if not isinstance(text, str) or not text.strip():
         return None
-    cited = [int(n) for n in re.findall(r"\[(\d+)\]", text)]
-
-    def listed(match: re.Match) -> str:
-        cited.extend(int(n) for n in re.findall(r"\d+", match.group(1)))
-        return ""
-
-    # The model sometimes writes the answer schema out as text: a "Cited
-    # excerpts:" line, <answer> and <cited_excerpts> tags, or a second copy of
-    # the answer as JSON in <answer-out>. Keep the numbers, drop the markup,
-    # and prefer what it tagged as the answer.
-    text = re.sub(
-        r"<cited_excerpts>(.*?)</cited_excerpts>",
-        listed,
-        text,
-        flags=re.DOTALL | re.IGNORECASE,
-    )
-    text = re.sub(r"(?im)^[ \t]*cited[ _]excerpts?:([ \t\d\[\],]*)$", listed, text)
-    text = re.sub(r"(?is)<answer-out>.*?</answer-out>|</?tool_call>", "", text)
-    tagged = re.search(r"<answer>(.*?)</answer>", text, flags=re.DOTALL | re.IGNORECASE)
-    if tagged and tagged.group(1).strip():
-        text = tagged.group(1)
+    text, listed = clean_answer(text)
+    cited = [int(n) for n in re.findall(r"\[(\d+)\]", text)] + listed
     answer = re.sub(r"\s*\[\d+\]", "", text).strip()
     if not answer:
         return None
