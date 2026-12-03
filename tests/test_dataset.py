@@ -19,6 +19,7 @@ CATEGORIES = {
     "ambiguous-device",
     "not-in-home",
     "not-in-manual",
+    "follow-up",  # the row's inputs carry the earlier turns as `history`
 }
 OUTCOMES = {"answered", "clarify", "not_in_home", "refused"}
 
@@ -105,3 +106,12 @@ def test_expected_devices_are_registered():
     for row in ROWS:
         expected.update(row["outputs"].get("candidates") or [])
     assert sorted(d for d in expected if d not in registry) == []
+
+
+@pytest.mark.parametrize("row", ROWS, ids=_ids(ROWS))
+def test_follow_up_rows_and_only_they_carry_history(row):
+    history = row["inputs"].get("history")
+    assert bool(history) == (row["metadata"]["category"] == "follow-up")
+    for turn in history or []:
+        assert set(turn) == {"question", "device_id", "outcome", "answer"}
+        assert turn["outcome"] in OUTCOMES and turn["question"].strip()

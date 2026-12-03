@@ -15,9 +15,21 @@ class Citation(TypedDict):
     page_number: int
 
 
+class Turn(TypedDict):
+    """One finished question on a thread, kept for follow-ups."""
+
+    question: str
+    device_id: str | None
+    outcome: Outcome
+    answer: str  # cut to nodes.MAX_ANSWER_CHARS
+
+
 class QAState(TypedDict, total=False):
     question: str  # input
-    device_id: str | None  # input, or resolve_device / clarify
+    # input, or resolve_device / clarify. On a thread that already has turns,
+    # send it with every question (None when the user named no device).
+    device_id: str | None
+    history: list[Turn]  # the terminal nodes append; input for eval rows
     candidates: list[str]  # resolve_device
     documents: list[Document]  # retrieve
     query: str  # rewrite; starts as the question

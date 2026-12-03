@@ -22,6 +22,8 @@ def draft_row(logged: dict) -> dict:
     inputs = {"question": logged["question"]}
     if logged.get("device_given"):
         inputs["device_id"] = logged["device_given"]
+    if logged.get("history"):
+        inputs["history"] = logged["history"]  # a follow-up needs its earlier turns
     outputs = {
         "answer": logged.get("answer", ""),
         "device_id": logged.get("device_id"),

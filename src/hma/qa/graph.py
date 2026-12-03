@@ -6,6 +6,12 @@ START -> resolve_device -> one match  -> retrieve -> grade -> answer -> END
                                grade fails -> rewrite -> retrieve (max 2)
                                            -> refuse -> END
 
+A thread can hold several questions. resolve_device starts each one clean, and
+the nodes that end a turn (answer, diagram, refuse, not_in_home) append it to
+`history`, which the next question's resolve, grade, rewrite and answer read.
+No node was added for this, so every path above is the same with or without
+earlier turns.
+
 Nodes that call a model retry when the model server fails (MODEL_RETRY). A
 call that hangs is ended by the client timeout (config.model_timeout), which
 then counts as one failed attempt.
@@ -28,6 +34,7 @@ from hma.qa.nodes import (
     make_retrieve,
     make_rewrite,
     make_route_after_grade,
+    remembers,
     route_after_resolve,
 )
 from hma.qa.state import QAState
@@ -56,19 +63,21 @@ def build_graph(
         "resolve_device", make_resolve_device(registry, resolver_llm), **calls_model
     )
     builder.add_node("clarify", make_clarify(names))
-    builder.add_node("not_in_home", make_not_in_home(registry))
+    builder.add_node("not_in_home", remembers(make_not_in_home(registry)))
     builder.add_node(
         "retrieve", make_retrieve(index), **calls_model
     )  # embeds the query
     builder.add_node("grade", make_grade(grader_llm, names), **calls_model)
     builder.add_node("rewrite", make_rewrite(rewrite_llm), **calls_model)
-    builder.add_node("answer", make_answer(answer_llm, names), **calls_model)
+    builder.add_node("answer", remembers(make_answer(answer_llm, names)), **calls_model)
     builder.add_node(
         "diagram",
-        make_diagram(vision_llm or answer_llm, names, fallback_llm=answer_llm),
+        remembers(
+            make_diagram(vision_llm or answer_llm, names, fallback_llm=answer_llm)
+        ),
         **calls_model,
     )
-    builder.add_node("refuse", make_refuse(names, registry))
+    builder.add_node("refuse", remembers(make_refuse(names, registry)))
 
     builder.add_edge(START, "resolve_device")
     builder.add_conditional_edges(

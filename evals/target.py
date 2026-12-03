@@ -57,6 +57,8 @@ def _run(graph, inputs: dict) -> dict:
     import uuid
 
     state: dict = {"question": inputs["question"], "device_id": inputs.get("device_id")}
+    if inputs.get("history"):
+        state["history"] = inputs["history"]  # follow-up rows carry their earlier turns
     config = {"configurable": {"thread_id": str(uuid.uuid4())}}  # fresh thread per row
     updates = []
     documents = []
