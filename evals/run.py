@@ -23,7 +23,7 @@ from pathlib import Path
 import yaml
 
 from evals.compare import check, judge_errors
-from evals.dataset import load_rows, row_key
+from evals.dataset import load_rows, row_key, set_aside, unavailable_devices
 from evals.evaluators import (
     citations,
     correctness,
@@ -78,7 +78,11 @@ def offline_client():
 
 
 def run(
-    split: str, prefix: str, max_concurrency: int = 1, device: str | None = None
+    split: str,
+    prefix: str,
+    max_concurrency: int = 1,
+    device: str | None = None,
+    category: str | None = None,
 ) -> tuple[str, list[dict]]:
     from langsmith import evaluate
 
@@ -86,13 +90,35 @@ def run(
 
     s = settings()
     online = s.langsmith
-    if online and device:
+    if online and (device or category):
         raise ValueError(
-            "--device needs LangSmith off: the hosted dataset is per split"
+            "--device and --category need LangSmith off: the hosted dataset is "
+            "per split"
         )
-    examples = load_rows(split, device=device)
+    examples = load_rows(split, device=device, category=category)
     if not examples:
-        raise ValueError(f"no dataset rows for split {split!r}, device {device!r}")
+        raise ValueError(
+            f"no dataset rows for split {split!r}, device {device!r}, "
+            f"category {category!r}"
+        )
+    notice = None
+    if not online and not device:
+        # a manual with no URL exists only where it was added; say which rows
+        # that leaves out here instead of failing them. --device still runs them.
+        from hma.app import index, registry
+
+        missing = unavailable_devices(
+            registry(), {held for held, _ in index().chunk_counts()}
+        )
+        examples, skipped = set_aside(examples, missing)
+        if skipped:
+            notice = (
+                f"skipped {len(skipped)} rows for {', '.join(missing)}: the manual "
+                "is on the machine that added it, not here (just add-source)"
+            )
+            print(notice)
+        if not examples:
+            raise ValueError(f"no rows left to run. {notice}")
     results = evaluate(
         run_qa,
         data=f"hma-{split}" if online else _examples(examples),
@@ -103,6 +129,7 @@ def run(
             "judge_model": s.judge_model,
             "split": split,
             **({"device": device} if device else {}),
+            **({"category": category} if category else {}),
         },
         max_concurrency=max_concurrency,
         upload_runs=online,
@@ -128,6 +155,8 @@ def run(
     out_dir.mkdir(parents=True, exist_ok=True)
     with open(out_dir / f"{name}.jsonl", "w") as f:
         f.writelines(json.dumps(row, default=str) + "\n" for row in rows)
+    if notice:
+        print(f"\n{notice}")
     return name, rows
 
 
@@ -147,11 +176,15 @@ def main(argv=None) -> int:
     parser.add_argument("--prefix", default=None)
     parser.add_argument("--thresholds", default=str(THRESHOLDS))
     parser.add_argument("--device", help="only the rows that expect this device id")
+    parser.add_argument("--category", help="only the rows of this category")
     args = parser.parse_args(argv)
     thresholds = yaml.safe_load(Path(args.thresholds).read_text()) or {}
     try:
         name, rows = run(
-            args.split, args.prefix or f"{args.split}-run", device=args.device
+            args.split,
+            args.prefix or f"{args.split}-run",
+            device=args.device,
+            category=args.category,
         )
     except ValueError as err:
         print(f"error: {err}", file=sys.stderr)

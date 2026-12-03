@@ -81,6 +81,10 @@ eval prefix="full":
 eval-device device prefix="device":
     uv run python -m evals.run --split full --device {{device}} --prefix {{prefix}}
 
+# Only the rows of one category, e.g. just eval-category follow-up
+eval-category category prefix="category":
+    uv run python -m evals.run --split full --category {{category}} --prefix {{prefix}}
+
 # Compare two experiments in data/experiments (name, unique prefix or path)
 [positional-arguments]
 eval-compare a b:
