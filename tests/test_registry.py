@@ -21,6 +21,22 @@ def ids(devices):
         ("How do I reset the H60A1?", ["govee-ceiling-light"]),
         ("my thermostat shows E3", []),
         ("the speaker in the kitchen", ["sonos-roam", "sonos-roam-2"]),
+        # rooms: a device known to be in the named room wins over ones that could be
+        ("the speaker in the main bedroom", ["symfonisk-table-lamp"]),
+        ("the light in the Main Bedroom flickers", ["symfonisk-table-lamp"]),
+        # only rooms a device is registered in are recognised: "garage" changes nothing
+        ("the speaker in the garage", ["sonos-roam", "sonos-roam-2"]),
+        (
+            "the light in the garage won't turn on",
+            ["govee-ceiling-light", "symfonisk-table-lamp"],
+        ),
+        ("the blinds won't go down", ["graywind-blinds"]),
+        # a device named outright is that device, whatever room is mentioned
+        ("the SYMFONISK table lamp I moved to the office", ["symfonisk-table-lamp"]),
+        ("my Roam 2 in the main bedroom won't charge", ["sonos-roam-2"]),
+        # nothing in that room fits, and nothing else is named
+        ("the thermostat in the main bedroom shows E3", []),
+        ("How do I reset the garage door opener?", []),
     ],
 )
 def test_match(question, expected):
@@ -32,7 +48,7 @@ def test_match_is_whole_word():
 
 
 def test_real_registry_has_the_inventory():
-    assert len(HOME) == 5 and "light" in HOME.types()
+    assert len(HOME) == 6 and "light" in HOME.types()
 
 
 def write(tmp_path, text):
@@ -86,15 +102,16 @@ def test_add_source_and_save_round_trip(tmp_path):
     )  # provenance survives saves
 
 
-def blinds(**changes):
+def thermostat(**changes):
+    """A device the real registry doesn't have."""
     fields = {
-        "id": "graywind-blinds",
-        "name": "Graywind smart blinds",
-        "type": "blinds",
-        "manufacturer": "Graywind",
-        "model": "58509",
-        "aliases": ["blinds", "shades"],
-        "room": "Office",
+        "id": "hall-thermostat",
+        "name": "Nest Learning Thermostat",
+        "type": "thermostat",
+        "manufacturer": "Google",
+        "model": "T3007ES",
+        "aliases": ["thermostat", "nest"],
+        "room": "Hallway",
     }
     return Device(**{**fields, **changes})
 
@@ -105,40 +122,50 @@ def home():
 
 def test_add_device_round_trips_and_matches(tmp_path):
     reg = home()
-    reg.add_device(blinds())
+    reg.add_device(thermostat())
     reg.save(tmp_path / "home.yaml")
     again = load_registry(tmp_path / "home.yaml", check_files=False)
-    assert again.get("graywind-blinds").room == "Office"
-    assert ids(again.match("the blinds won't go down")) == ["graywind-blinds"]
+    assert again.get("hall-thermostat").room == "Hallway"
+    assert ids(again.match("the thermostat shows E3")) == ["hall-thermostat"]
+    assert ids(again.match("the thing in the hallway clicks")) == []
+    assert ids(again.match("the speaker in the hallway")) == [
+        "sonos-roam",
+        "sonos-roam-2",
+    ]
     assert ids(again.match("How do I reset the H60A1?")) == ["govee-ceiling-light"]
 
 
 @pytest.mark.parametrize(
     ("device", "reason"),
     [
-        (blinds(id="hue-bridge"), "device 'hue-bridge' already exists"),
-        (blinds(id="Graywind Blinds"), "lowercase letters, digits and hyphens"),
-        (blinds(aliases=["hue bridge"]), "'hue bridge' already means hue-bridge"),
-        (blinds(model="H60A1"), "'h60a1' already means govee-ceiling-light"),
+        (thermostat(id="hue-bridge"), "device 'hue-bridge' already exists"),
+        (thermostat(id="Hall Thermostat"), "lowercase letters, digits and hyphens"),
+        (thermostat(aliases=["hue bridge"]), "'hue bridge' already means hue-bridge"),
+        (thermostat(model="H60A1"), "'h60a1' already means govee-ceiling-light"),
     ],
 )
 def test_add_device_rejects_with_the_reason(device, reason):
     reg = home()
     with pytest.raises(RegistryError, match=reason):
         reg.add_device(device)
-    assert "graywind-blinds" not in reg or device.id != "graywind-blinds"
+    assert "hall-thermostat" not in reg
 
 
 def test_a_term_several_devices_already_share_can_be_reused():
     reg = home()
-    reg.add_device(blinds(aliases=["light"]))  # the Govee and the lamp share "light"
-    assert "graywind-blinds" in reg
+    reg.add_device(
+        thermostat(aliases=["light"])
+    )  # the Govee and the lamp share "light"
+    assert "hall-thermostat" in reg
 
 
 def test_allow_shared_accepts_a_colliding_name():
     reg = home()
-    reg.add_device(blinds(aliases=["hue"]), allow_shared=True)
-    assert ids(reg.match("the hue is offline")) == ["graywind-blinds", "hue-bridge"]
+    reg.add_device(thermostat(aliases=["hue"]), allow_shared=True)
+    assert sorted(ids(reg.match("the hue is offline"))) == [
+        "hall-thermostat",
+        "hue-bridge",
+    ]
 
 
 def test_source_ids_and_local_only():

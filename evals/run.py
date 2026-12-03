@@ -15,6 +15,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import sys
 import uuid
 from collections import defaultdict
 from pathlib import Path
@@ -76,22 +77,32 @@ def offline_client():
     return Client(api_url="http://127.0.0.1:9", api_key="offline", info={})
 
 
-def run(split: str, prefix: str, max_concurrency: int = 1) -> tuple[str, list[dict]]:
+def run(
+    split: str, prefix: str, max_concurrency: int = 1, device: str | None = None
+) -> tuple[str, list[dict]]:
     from langsmith import evaluate
 
     from hma.app import settings
 
     s = settings()
     online = s.langsmith
+    if online and device:
+        raise ValueError(
+            "--device needs LangSmith off: the hosted dataset is per split"
+        )
+    examples = load_rows(split, device=device)
+    if not examples:
+        raise ValueError(f"no dataset rows for split {split!r}, device {device!r}")
     results = evaluate(
         run_qa,
-        data=f"hma-{split}" if online else _examples(load_rows(split)),
+        data=f"hma-{split}" if online else _examples(examples),
         evaluators=EVALUATORS,
         experiment_prefix=prefix,
         metadata={
             "chat_model": s.chat_model,
             "judge_model": s.judge_model,
             "split": split,
+            **({"device": device} if device else {}),
         },
         max_concurrency=max_concurrency,
         upload_runs=online,
@@ -135,9 +146,16 @@ def main(argv=None) -> int:
     parser.add_argument("--split", default="thin", choices=["thin", "full"])
     parser.add_argument("--prefix", default=None)
     parser.add_argument("--thresholds", default=str(THRESHOLDS))
+    parser.add_argument("--device", help="only the rows that expect this device id")
     args = parser.parse_args(argv)
     thresholds = yaml.safe_load(Path(args.thresholds).read_text()) or {}
-    name, rows = run(args.split, args.prefix or f"{args.split}-run")
+    try:
+        name, rows = run(
+            args.split, args.prefix or f"{args.split}-run", device=args.device
+        )
+    except ValueError as err:
+        print(f"error: {err}", file=sys.stderr)
+        return 2
     print(f"\nexperiment: {name} ({len(rows)} rows)")
     for key, (mean, n) in summary(rows).items():
         print(f"  {key}: {mean:.2f} over {n} rows")

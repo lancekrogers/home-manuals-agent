@@ -326,3 +326,29 @@ def test_bad_output_is_not_retried():
     with pytest.raises(ValueError):
         graph.invoke({"question": "Roam 2 light?"}, config())
     assert grader.calls == 1
+
+
+def test_llm_resolver_is_told_each_device_room():
+    from hma.registry import Device, Registry
+
+    reg = Registry(
+        [
+            Device(
+                "lamp-b",
+                "Table lamp",
+                "speaker lamp",
+                "IKEA",
+                "S30",
+                room="Main Bedroom",
+            ),
+            Device("roam-2", "Sonos Roam 2", "speaker", "Sonos", "S54"),
+        ]
+    )
+    Schema = resolver_schema(["lamp-b", "roam-2"])
+    resolver = Scripted(Schema(device_ids=["lamp-b"]))
+    graph, _ = make(resolver=resolver, reg=reg, index=FakeIndex({"lamp-b": [doc(1)]}))
+    out = graph.invoke({"question": "the thing by the bed is buzzing"}, config())
+    assert out["device_id"] == "lamp-b"
+    system = resolver.prompts[0][0][1]
+    assert "lamp-b: Table lamp (speaker lamp), room: Main Bedroom" in system
+    assert "roam-2: Sonos Roam 2 (speaker), room: not recorded" in system

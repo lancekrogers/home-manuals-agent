@@ -147,13 +147,15 @@ def resolver_schema(device_ids: list[str]):
 
 RESOLVE_PROMPT = """Which of these registered smart-home devices is the question about?
 Return every device id that could be meant, or [] if none of them fits.
+A device whose room is not recorded could be in any room.
 Devices:
 {devices}"""
 
 
 def make_resolve_device(registry, resolver_llm=None):
-    """Registry match first; the LLM (bound to resolver_schema) only when no
-    name matched, e.g. "the thing on the kitchen ceiling"."""
+    """Registry match first (names, then a named room); the LLM (bound to
+    resolver_schema) only when nothing matched, e.g. "the thing on the kitchen
+    ceiling". It is told each device's room."""
 
     def resolve_device(state: QAState) -> dict:
         given = state.get("device_id")
@@ -162,7 +164,10 @@ def make_resolve_device(registry, resolver_llm=None):
             return {} if given in registry else {"device_id": None, "candidates": []}
         matches = [d.id for d in registry.match(state["question"])]
         if not matches and resolver_llm is not None:
-            listing = "\n".join(f"- {d.id}: {d.name} ({d.type})" for d in registry)
+            listing = "\n".join(
+                f"- {d.id}: {d.name} ({d.type}), room: {d.room or 'not recorded'}"
+                for d in registry
+            )
             out = resolver_llm.invoke(
                 [
                     ("system", RESOLVE_PROMPT.format(devices=listing)),

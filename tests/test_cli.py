@@ -197,28 +197,28 @@ def test_add_device_writes_the_registry(project, capsys):
     code = main(
         [
             "add-device",
-            "graywind-blinds",
+            "hall-thermostat",
             "--name",
-            "Graywind smart blinds",
+            "Nest Learning Thermostat",
             "--type",
-            "blinds",
+            "thermostat",
             "--manufacturer",
-            "Graywind",
+            "Google",
             "--model",
-            "58509",
+            "T3007ES",
             "--alias",
-            "blinds",
+            "thermostat",
             "--alias",
-            "shades",
+            "nest",
             "--room",
-            "Office",
+            "Hallway",
         ]
     )
-    assert code == 0 and "just add-source graywind-blinds" in capsys.readouterr().out
+    assert code == 0 and "just add-source hall-thermostat" in capsys.readouterr().out
     added = load_registry(project / "registry" / "home.yaml", check_files=False).get(
-        "graywind-blinds"
+        "hall-thermostat"
     )
-    assert added.aliases == ["blinds", "shades"] and added.room == "Office"
+    assert added.aliases == ["thermostat", "nest"] and added.room == "Hallway"
 
 
 def test_add_device_that_collides_exits_1_and_changes_nothing(project, capsys):

@@ -46,7 +46,7 @@ def run_main(monkeypatch, rows, tmp_path, thresholds):
 
     path = tmp_path / "thresholds.yaml"
     path.write_text("\n".join(f"{k}: {v}" for k, v in thresholds.items()))
-    monkeypatch.setattr(run, "run", lambda split, prefix: ("fake-1", rows))
+    monkeypatch.setattr(run, "run", lambda split, prefix, device=None: ("fake-1", rows))
     return run.main(["--split", "thin", "--thresholds", str(path)])
 
 

@@ -65,6 +65,10 @@ class Device:
         return sorted({w.lower() for w in words if w}, key=len, reverse=True)
 
 
+def _words(text: str) -> list[str]:
+    return re.findall(r"[a-z0-9]+", text.lower())
+
+
 def _contains(text: str, term: str) -> bool:
     return re.search(rf"(?<![\w-]){re.escape(term)}(?![\w-])", text) is not None
 
@@ -102,22 +106,59 @@ class Registry:
           picks the bridge, while "the light" matches every light.
         - A term inside a longer matched term is dropped, so "Roam 2" never
           also matches the Roam.
+
+        When no device was named by a term of its own and the text names a
+        room a device is registered in, the room narrows the answer: see
+        `_narrow_by_room`.
         """
         text = text.lower()
+        named, by_own_term = self._named(text)
+        return named if by_own_term else self._narrow_by_room(text, named)
+
+    def _named(self, text: str) -> tuple[list[Device], bool]:
+        """Devices matched by their terms, and whether a term only one device
+        answers to did the matching."""
         hits = {}
         for device in self:
             found = [t for t in device.terms() if _contains(text, t)]
             if found:
                 hits[device.id] = found[0]  # longest matching term
         shared = self._shared_terms()
-        if any(term not in shared for term in hits.values()):
+        by_own_term = any(term not in shared for term in hits.values())
+        if by_own_term:
             hits = {d: t for d, t in hits.items() if t not in shared}
         terms = list(hits.values())
-        return [
+        named = [
             self.devices[device_id]
             for device_id, term in hits.items()
             if not any(term != other and _contains(other, term) for other in terms)
         ]
+        return named, by_own_term
+
+    def _narrow_by_room(self, text: str, named: list[Device]) -> list[Device]:
+        """Use a registered room named in `text` ("the speaker in the main bedroom").
+
+        - A device registered in that room wins when the text names it or a
+          word of its type ("speaker" for a "speaker lamp"), even over devices
+          whose room is not recorded and so could be there.
+        - If nothing in the room fits, devices registered in a different room
+          drop out; ones with no room recorded stay.
+        Only rooms some device is registered in are recognised: "the garage"
+        changes nothing until a device is registered there.
+        """
+        rooms = {
+            d.room.lower() for d in self if d.room and _contains(text, d.room.lower())
+        }
+        if not rooms:
+            return named
+        in_room = [
+            d
+            for d in self
+            if d.room
+            and d.room.lower() in rooms
+            and (d in named or any(_contains(text, w) for w in _words(d.type)))
+        ]
+        return in_room or [d for d in named if not d.room]
 
     def _shared_terms(self) -> set[str]:
         seen, shared = set(), set()

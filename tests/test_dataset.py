@@ -86,3 +86,22 @@ def test_reference_devices_exist_in_registry():
         out = row["outputs"]
         for device in [out["device_id"], *out.get("candidates", [])]:
             assert device is None or device in known, device
+
+
+def test_rows_can_be_loaded_for_one_device():
+    from evals.dataset import load_rows
+
+    blinds = load_rows("full", device="graywind-blinds")
+    assert len(blinds) >= 15
+    assert {r["outputs"]["device_id"] for r in blinds} == {"graywind-blinds"}
+    assert load_rows("full", device="no-such-device") == []
+
+
+def test_expected_devices_are_registered():
+    from hma.registry import load_registry
+
+    registry = load_registry(ROOT / "registry" / "home.yaml", check_files=False)
+    expected = {r["outputs"].get("device_id") for r in ROWS} - {None}
+    for row in ROWS:
+        expected.update(row["outputs"].get("candidates") or [])
+    assert sorted(d for d in expected if d not in registry) == []
