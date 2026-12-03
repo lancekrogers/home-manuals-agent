@@ -5,7 +5,7 @@ from __future__ import annotations
 
 from functools import cache
 
-from hma.config import Settings, embeddings, load_settings, structured
+from hma.config import Settings, chat, embeddings, load_settings, structured
 from hma.index import ManualIndex
 from hma.registry import Registry, load_registry
 
@@ -33,7 +33,6 @@ def device_names() -> dict[str, str]:
 def qa_graph(checkpointer=None, *, idx=None, reg=None):
     """The question graph with the configured models. `idx` and `reg` override
     the default index and registry (the ingestion eval uses a temp index)."""
-    from hma.config import _chat
     from hma.qa.graph import build_graph
     from hma.qa.nodes import AnswerOut, GradeOut, resolver_schema
 
@@ -44,7 +43,7 @@ def qa_graph(checkpointer=None, *, idx=None, reg=None):
         structured(s.chat_model, AnswerOut, include_raw=True),
         reg,
         grader_llm=structured(s.judge_model, GradeOut),
-        rewrite_llm=_chat(s.chat_model),
+        rewrite_llm=chat(s.chat_model),
         resolver_llm=structured(s.chat_model, resolver_schema([d.id for d in reg])),
         vision_llm=structured(s.vision_model, AnswerOut, include_raw=True),
         checkpointer=checkpointer,

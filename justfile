@@ -7,7 +7,7 @@ setup:
     uv sync
     @test -f .env || (cp .env.example .env && echo "created .env from .env.example")
 
-# Run unit tests and pytest-based evals
+# Run unit tests (no models, no network)
 test:
     uv run pytest -q
 
@@ -16,7 +16,7 @@ lint:
     uv run ruff check .
     uv run ruff format --check .
 
-# Send one traced model call to LangSmith
+# One chat call and one embedding: checks the model server and the models
 smoke:
     uv run python -m hma.config --smoke
 
@@ -40,7 +40,7 @@ eval-extraction:
 eval-pytest:
     uv run pytest evals -q
 
-# Full experiment
+# Full experiment: every dataset row; the argument is the experiment name prefix
 eval prefix="full":
     uv run python -m evals.run --split full --prefix {{prefix}}
 

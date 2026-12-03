@@ -1,4 +1,5 @@
-"""Device registry: registry/home.yaml (contracts.md "Registry", D008)."""
+"""Device registry: registry/home.yaml, the devices in this home and where
+their manuals come from. Paths in it are relative to the project directory."""
 
 from __future__ import annotations
 
@@ -10,6 +11,7 @@ from pathlib import Path
 import yaml
 
 DEFAULT_PATH = Path("registry/home.yaml")
+HEADER = "# Device registry: the devices in this home and their manual sources.\n"
 SOURCE_TYPES = {"pdf", "web", "photo"}
 
 
@@ -35,9 +37,7 @@ class Device:
     model: str
     aliases: list[str] = field(default_factory=list)
     room: str | None = None
-    notes: str | None = (
-        None  # provenance, e.g. "model assumed; Lance to confirm (D007)"
-    )
+    notes: str | None = None  # provenance, e.g. "model assumed, not confirmed"
     sources: list[Source] = field(default_factory=list)
 
     def terms(self) -> list[str]:
@@ -61,6 +61,9 @@ class Registry:
     def __len__(self):
         return len(self.devices)
 
+    def __contains__(self, device_id) -> bool:
+        return device_id in self.devices
+
     def get(self, device_id: str) -> Device:
         try:
             return self.devices[device_id]
@@ -71,7 +74,7 @@ class Registry:
             ) from None
 
     def match(self, text: str) -> list[Device]:
-        """Devices named in `text` (D008 rules).
+        """Devices named in `text`.
 
         Whole-word, case-insensitive match on id, name, model and aliases, using
         each device's longest matching term. Two refinements:
@@ -119,8 +122,7 @@ class Registry:
         path = Path(path or self.path or DEFAULT_PATH)
         data = {"devices": [_clean(asdict(d)) for d in self]}
         path.write_text(
-            "# Device registry. Contract: festival 002_PLAN/plan/contracts.md (D008).\n"
-            + yaml.safe_dump(data, sort_keys=False, allow_unicode=True)
+            HEADER + yaml.safe_dump(data, sort_keys=False, allow_unicode=True)
         )
 
 

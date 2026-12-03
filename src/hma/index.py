@@ -1,4 +1,5 @@
-"""Chroma index of manual chunks. Every search is filtered to one device (D002)."""
+"""Chroma index of manual chunks. Every search is filtered to one device, so
+an answer can never cite another device's manual."""
 
 from __future__ import annotations
 

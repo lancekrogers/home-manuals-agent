@@ -82,12 +82,27 @@ outcome: not_in_home
 > and [Ollama](https://ollama.com) serving the models your `.env` names —
 > `just smoke` verifies all of it.
 
+Pull the three default models first. The two `-mlx` builds are about 18 GB
+each and need Apple Silicon; on other hardware, name other models in `.env`
+([Configuration](#-configuration)).
+
 ```bash
-just setup                                    # uv sync; creates .env from .env.example
-just smoke                                    # one model call + embeddings
-just add-source sonos-roam-2                  # ingest a device's manuals
-just ask "The Roam won't pair with my phone"  # ask it something
+ollama pull qwen3.8:27b-mlx          # answers, page transcription, diagrams
+ollama pull gemma4:26b-mlx           # retrieval grader and eval judge
+ollama pull embeddinggemma-2:740m    # embeddings
 ```
+
+Then, from a fresh clone:
+
+```bash
+just setup                           # uv sync; creates .env from .env.example
+just smoke                           # one model call + embeddings
+just add-source hue-bridge           # fetch and index the Hue Bridge support page
+just ask "What does the middle light on the Hue Bridge mean?"
+```
+
+The Hue Bridge manual is a web page, so this works with nothing downloaded.
+The PDF and photo manuals have to be fetched first (see the note below).
 
 | Command | What it does |
 |---|---|
@@ -97,7 +112,13 @@ just ask "The Roam won't pair with my phone"  # ask it something
 | `just ask "<question>"` | Ask the agent: `--trace` shows each node's decision, `--open` opens the returned diagram, `--device <id>` skips device matching |
 | `just studio` | LangGraph Studio — the `qa` and `ingest` graphs |
 | `just test` | Unit tests — no models, no network |
-| `just eval full` | Full experiment — 40 rows, 10 evaluators ([Evals](#-evals)) |
+| `just lint` | Ruff check and format check |
+| `just eval` | Full experiment — 40 rows, 10 evaluators ([Evals](#-evals)). Needs every device ingested |
+| `just eval-extraction` | Extraction recall per source. Needs the local manuals and their transcription caches |
+
+`hma` works from any directory: paths in the registry and the index are
+relative to the project, and the CLI switches to it (`HMA_HOME` overrides
+where that is). A file path you type is read from the directory you are in.
 
 > [!IMPORTANT]
 > `manuals/` and `data/` are gitignored — a fresh clone has no manuals. They
@@ -261,8 +282,8 @@ ambiguous device, not in home, not in manual.
 | `retrieval_relevance` | LLM judge (openevals) | Retrieved text relates to the question |
 | `extraction_line_recall` | code | Each extractor recovers the ground-truth lines (`evals/extraction/cases.yaml`) |
 
-`just eval full` runs the first ten; `extraction_line_recall` runs with
-`just eval-extraction`.
+`just eval` runs the first ten over every row (`just eval <prefix>` names the
+experiment); `extraction_line_recall` runs with `just eval-extraction`.
 
 ### 📊 Results
 
@@ -324,8 +345,9 @@ the machine actually at that site before any retrieval:
 
 ## ⚠️ Known limits
 
-- The dataset is 40 rows over about 25 chunks, and its references were
-  checked by the author, not an independent reviewer.
+- The dataset is 40 rows over about 25 chunks. Its reference answers were
+  written and checked by the coding agent against the page images; no person
+  has reviewed them yet.
 - The photo source is a stand-in made from a rendered page
   (`scripts/make_photo_standin.py`); real photos of paper inserts (glare,
   curl, perspective) are untested.
@@ -350,8 +372,13 @@ LANGSMITH_TRACING=false          # offline: nothing leaves the machine
 LANGSMITH_TEST_TRACKING=false
 ```
 
+- **Model failures:** a model call is abandoned after `HMA_MODEL_TIMEOUT`
+  seconds (default 300), and a node whose call fails because the model
+  server was unreachable, timed out or crashed is retried twice. If it still
+  fails, `hma` prints one line saying so and exits 1.
 - **Hosted models:** run `uv sync --extra openai` (or `anthropic`), change
-  the prefixes and add the key.
+  the prefixes and add the key. This path is untested: every run so far used
+  Ollama.
 - **LangSmith:** set `LANGSMITH_TRACING=true`, `LANGSMITH_TEST_TRACKING=true`
   and `LANGSMITH_API_KEY`. The same experiments then upload, so traces and
   comparisons appear in the UI.

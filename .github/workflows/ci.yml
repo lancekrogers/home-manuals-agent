@@ -1,0 +1,17 @@
+name: ci
+
+# Manual runs only. On a private repository every run uses the account's
+# Actions minutes; add `push` / `pull_request` triggers once that is decided.
+on:
+  workflow_dispatch:
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v6
+      # `just` from PyPI, so the workflow runs the same recipes as a developer
+      - run: uvx --from rust-just just setup
+      - run: uvx --from rust-just just test
+      - run: uvx --from rust-just just lint

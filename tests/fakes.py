@@ -51,6 +51,19 @@ class Scripted:
         return SimpleNamespace(content=out) if isinstance(out, str) else out
 
 
+class Flaky:
+    """Raises `error` for the first `failures` calls, then returns `output`."""
+
+    def __init__(self, error, failures, output=None):
+        self.error, self.failures, self.output, self.calls = error, failures, output, 0
+
+    def invoke(self, prompt):
+        self.calls += 1
+        if self.calls <= self.failures:
+            raise self.error
+        return self.output
+
+
 PASS = GradeOut(answers_question=True, reason="states it")
 FAIL = GradeOut(answers_question=False, reason="excerpts do not mention battery")
 

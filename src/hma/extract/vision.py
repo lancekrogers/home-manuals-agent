@@ -24,9 +24,9 @@ class VisionTranscriber:
 
     def _model(self):
         if self._llm is None:
-            from hma.config import _chat
+            from hma.config import chat
 
-            self._llm = _chat(self.name)
+            self._llm = chat(self.name)
         return self._llm
 
     def __call__(self, image_path: Path) -> str:

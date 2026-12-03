@@ -2,7 +2,7 @@
 
     just eval-pytest
 
-Offline (D006) the LangSmith plugin logs nothing (LANGSMITH_TEST_TRACKING=false
+Offline the LangSmith plugin logs nothing (LANGSMITH_TEST_TRACKING=false
 via conftest.py); online each test becomes an experiment row. Only the code
 evaluator is asserted, so the suite stays meaningful without being flaky:
 correctness is logged as feedback, not asserted.

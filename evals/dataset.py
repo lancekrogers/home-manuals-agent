@@ -1,4 +1,5 @@
-"""Load evals/dataset.jsonl, the eval spec (contracts.md "Dataset row")."""
+"""Load evals/dataset.jsonl, the eval spec: one row per question with its
+reference answer, expected outcome and citations."""
 
 from __future__ import annotations
 
