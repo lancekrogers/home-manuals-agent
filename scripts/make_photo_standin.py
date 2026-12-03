@@ -1,6 +1,6 @@
-"""Recreate the Sonos Roam photo stand-in (D007): the original Roam quick start
+"""Recreate the Sonos Roam photo stand-in: the original Roam quick start
 page 1 rendered, rotated 2.5 degrees, darkened slightly and saved as JPEG q70,
-to stand in for a phone photo of the paper insert until Lance takes real ones.
+to stand in for a phone photo of the paper insert until real ones are taken.
 
     uv run python scripts/make_photo_standin.py
 """

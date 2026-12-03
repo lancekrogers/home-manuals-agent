@@ -1,4 +1,4 @@
-"""Diagram detection and description at ingest (006_01).
+"""Diagram detection and description at ingest.
 
 One vision call per page image returns DiagramOut. Pages with a diagram get
 has_diagram=True and a text description (components, labels, connections),

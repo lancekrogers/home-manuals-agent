@@ -2,7 +2,7 @@
 
     uv run python -m evals.run --split thin --prefix thin-baseline
 
-LangSmith off (D006): Examples come from dataset.jsonl, nothing is uploaded,
+LangSmith off: Examples come from dataset.jsonl, nothing is uploaded,
 and results are saved to data/experiments/<experiment>.jsonl. LangSmith on:
 the hma-<split> dataset is used and results upload.
 """

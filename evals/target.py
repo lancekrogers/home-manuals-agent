@@ -1,8 +1,8 @@
-"""Eval target: run the question graph on one dataset row (contracts.md).
+"""Eval target: run the question graph on one dataset row.
 
 Each call starts from fresh state (no checkpointer, no thread reuse), so rows
 cannot leak into each other. `node_updates` records what every node returned,
-which is the offline stand-in for a LangSmith trace (D006).
+which is the offline stand-in for a LangSmith trace.
 """
 
 from __future__ import annotations
@@ -40,7 +40,7 @@ def _offline() -> bool:
 
 
 def run_qa(inputs: dict, graph=None) -> dict:
-    """Offline (D006), the graph runs with tracing disabled. Without this,
+    """Offline, the graph runs with tracing disabled. Without this,
     evaluate()'s local tracing context lets LangChain post the graph's runs to
     LangSmith even with upload_runs=False (seen 2026-12-01)."""
     from langsmith import tracing_context
@@ -53,7 +53,7 @@ def run_qa(inputs: dict, graph=None) -> dict:
 
 def _run(graph, inputs: dict) -> dict:
     """If the graph interrupts (clarify), report outcome "clarify" with the
-    candidates. Evals score that it asked; they don't resume (contracts.md)."""
+    candidates. Evals score that it asked; they don't resume."""
     import uuid
 
     state: dict = {"question": inputs["question"], "device_id": inputs.get("device_id")}

@@ -211,7 +211,7 @@ def correctness(inputs: dict, outputs: dict, reference_outputs: dict) -> dict:
     """LLM-as-judge: is the answer right, compared with the reference answer?
 
     Rows whose reference is a refusal are left to the `refusal` evaluator: the
-    judge marked a correct refusal "incomplete" (judge audit, 007_03_02).
+    judge marked a correct refusal "incomplete" when audited by hand.
     """
     if reference_outputs.get("outcome") == "refused":
         return {"key": "correctness", "score": None, "comment": "scored by refusal"}
@@ -227,7 +227,7 @@ def correctness(inputs: dict, outputs: dict, reference_outputs: dict) -> dict:
     }
 
 
-# --- 007: RAG judges and trajectory -----------------------------------------
+# --- RAG judges and trajectory ------------------------------------------------
 
 
 @cache
@@ -251,7 +251,7 @@ def groundedness(inputs: dict, outputs: dict) -> dict:
     """LLM-as-judge: does the answer stay within the retrieved text?
 
     Diagram answers are read off the page image, which this judge can't see,
-    so it flags positions as unsupported (judge audit, 007_03_02). Those rows
+    so it flags positions as unsupported (seen when audited by hand). Those rows
     are scored by `diagram` and `correctness` instead.
     """
     if outputs.get("diagram_image_path"):

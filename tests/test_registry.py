@@ -82,5 +82,5 @@ def test_add_source_and_save_round_trip(tmp_path):
     )
     assert again.get("sonos-roam-2").sources[0].vision is True
     assert (
-        "Lance to confirm" in again.get("govee-ceiling-light").notes
+        "not confirmed" in again.get("govee-ceiling-light").notes
     )  # provenance survives saves

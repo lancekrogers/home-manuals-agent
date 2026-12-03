@@ -1,4 +1,4 @@
-"""Question graph paths with fakes (004)."""
+"""Question graph paths with fakes."""
 
 import uuid
 
@@ -6,9 +6,12 @@ import pytest
 from langgraph.checkpoint.memory import InMemorySaver
 from langgraph.types import Command
 
-from hma.qa.graph import build_graph
+from hma.qa.graph import MODEL_RETRY, build_graph
 from hma.qa.nodes import resolver_schema
-from tests.fakes import FAIL, PASS, FakeIndex, Scripted, answer, doc, registry
+from hma.registry import Source
+from tests.fakes import FAIL, PASS, FakeIndex, Flaky, Scripted, answer, doc, registry
+
+NO_WAIT = MODEL_RETRY._replace(initial_interval=0.0, jitter=False)
 
 
 def make(
@@ -18,6 +21,7 @@ def make(
     rewrite=None,
     resolver=None,
     max_retries: int = 2,
+    reg=None,
 ):
     index = index or FakeIndex({"light-a": [doc(6, "Use 2.4GHz")], "roam-2": [doc(1)]})
     parts = {
@@ -30,12 +34,13 @@ def make(
     graph = build_graph(
         parts["index"],
         parts["answer_llm"],
-        registry(),
+        reg or registry(),
         grader_llm=parts["grader"],
         rewrite_llm=parts["rewrite"],
         resolver_llm=resolver,
         checkpointer=InMemorySaver(),
         max_retries=max_retries,
+        retry_policy=NO_WAIT,
     )
     return graph, parts
 
@@ -255,3 +260,69 @@ def test_resolver_without_tool_call_goes_to_not_in_home():
     graph, parts = make(resolver=Scripted(None))
     out = graph.invoke({"question": "the robot vacuum is stuck"}, config())
     assert out["outcome"] == "not_in_home" and parts["index"].calls == []
+
+
+def test_grader_without_verdict_ends_in_refusal():
+    """A local judge sometimes skips its tool call, which arrives as None."""
+    graph, _ = make(grader=Scripted(None))
+    seen = nodes(graph, {"question": "Roam 2 battery life?"})
+    assert seen.count("rewrite") == 2 and seen[-1] == "refuse"
+    out = graph.invoke({"question": "Roam 2 battery life?"}, config())
+    assert out["outcome"] == "refused"
+
+
+def test_registered_manual_that_is_not_indexed_says_how_to_index_it():
+    reg = registry()
+    reg.get("roam-2").sources.append(
+        Source(type="pdf", location="manuals/roam-2/roam2.pdf", added="2026-12-01")
+    )
+    graph, _ = make(index=FakeIndex({}), reg=reg)
+    out = graph.invoke({"question": "Roam 2 battery life?"}, config())
+    assert out["outcome"] == "refused"
+    assert "just add-source roam-2" in out["answer"]
+    assert "don't have a manual" not in out["answer"]
+
+
+def test_device_without_sources_keeps_the_no_manual_message():
+    graph, _ = make(index=FakeIndex({}))
+    out = graph.invoke({"question": "Roam 2 battery life?"}, config())
+    assert "don't have a manual for the Sonos Roam 2" in out["answer"]
+    assert "add-source" not in out["answer"]
+
+
+def test_unknown_given_device_id_is_not_in_home():
+    graph, parts = make()
+    out = graph.invoke({"question": "Wi-Fi?", "device_id": "not-a-device"}, config())
+    assert out["outcome"] == "not_in_home" and parts["index"].calls == []
+
+
+def test_empty_rewrite_keeps_the_previous_query():
+    graph, parts = make(grader=Scripted(FAIL, PASS), rewrite=Scripted("  "))
+    out = graph.invoke({"question": "Roam 2 light?"}, config())
+    assert out["outcome"] == "answered"
+    assert parts["index"].calls[1] == ("roam-2", "Roam 2 light?")
+
+
+def test_model_server_hiccup_is_retried():
+    grader = Flaky(ConnectionError("Failed to connect to Ollama"), 2, PASS)
+    graph, _ = make(grader=grader)
+    out = graph.invoke({"question": "Roam 2 light?"}, config())
+    assert out["outcome"] == "answered" and grader.calls == 3
+
+
+def test_model_server_down_mid_run_raises_after_the_retries():
+    """Resolve worked (registry match); the server is gone by the grade call."""
+    grader = Flaky(ConnectionError("Failed to connect to Ollama"), 99)
+    graph, parts = make(grader=grader)
+    with pytest.raises(ConnectionError):
+        graph.invoke({"question": "Roam 2 light?"}, config())
+    assert grader.calls == MODEL_RETRY.max_attempts
+    assert parts["answer_llm"].prompts == []
+
+
+def test_bad_output_is_not_retried():
+    grader = Flaky(ValueError("schema mismatch"), 99)
+    graph, _ = make(grader=grader)
+    with pytest.raises(ValueError):
+        graph.invoke({"question": "Roam 2 light?"}, config())
+    assert grader.calls == 1

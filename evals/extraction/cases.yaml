@@ -1,7 +1,7 @@
-# Extraction ground truth (005_01). Written by the agent from the rendered page
+# Extraction ground truth. Written by the agent from the rendered page
 # images (PDF, photo) or the raw page HTML (web), not from any extractor's
-# output, so it is independent of the vision model being scored (D007:
-# agent-checked, not Lance-checked). One printed line or table row per entry.
+# output, so it is independent of the vision model being scored. Checked by
+# the agent, not by a person. One printed line or table row per entry.
 cases:
   - id: govee-p5
     device: govee-ceiling-light

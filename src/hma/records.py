@@ -1,4 +1,4 @@
-"""PageRecord: what every extractor (PDF, web, photo) produces. See contracts.md."""
+"""PageRecord: what every extractor (PDF, web, photo) produces."""
 
 from __future__ import annotations
 

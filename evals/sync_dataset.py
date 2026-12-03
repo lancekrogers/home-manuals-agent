@@ -1,4 +1,4 @@
-"""Push dataset.jsonl to a LangSmith dataset. Online only (D006).
+"""Push dataset.jsonl to a LangSmith dataset. Online only.
 
     uv run python -m evals.sync_dataset --split thin --name hma-thin
 
@@ -76,7 +76,7 @@ def main(argv: list[str] | None = None) -> int:
     from hma.config import load_settings
 
     if not load_settings().langsmith:
-        print("LangSmith off; nothing to sync (D006)")
+        print("LangSmith off; nothing to sync")
         return 0
 
     from langsmith import Client

@@ -8,10 +8,16 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 import sys
 from pathlib import Path
 
-from hma.config import ConfigError
+from hma.config import (
+    ConfigError,
+    model_error_message,
+    model_server_error,
+    project_root,
+)
 from hma.registry import RegistryError, load_registry
 
 
@@ -23,10 +29,11 @@ def cmd_ask(args) -> int:
 
     from hma.app import qa_graph
 
+    if args.device:
+        load_registry(check_files=False).get(args.device)  # unknown id: say so now
     graph = qa_graph(checkpointer=InMemorySaver())
-    config = {
-        "configurable": {"thread_id": str(uuid.uuid4())}
-    }  # one thread per session (D005)
+    # one thread per run, so a clarify interrupt resumes the same question
+    config = {"configurable": {"thread_id": str(uuid.uuid4())}}
     payload = {"question": args.question, "device_id": args.device}
     final: dict = {}
     while True:
@@ -53,15 +60,22 @@ def cmd_ask(args) -> int:
     return 0
 
 
-def show_diagram(path: str | None, *, open_it: bool, opener=None) -> None:
-    """Print the diagram page image the answer used; optionally open it (macOS `open`)."""
+OPENERS = {"darwin": ["open"], "win32": ["cmd", "/c", "start", ""]}
+
+
+def show_diagram(
+    path: str | None, *, open_it: bool, opener=None, platform: str = sys.platform
+) -> None:
+    """Print the diagram page image the answer used; optionally open it in the
+    system's image viewer."""
     if not path:
         return
     print(f"  diagram: {path}")
     if open_it:
         import subprocess
 
-        (opener or subprocess.run)(["open", path], check=False)
+        command = [*OPENERS.get(platform, ["xdg-open"]), path]
+        (opener or subprocess.run)(command, check=False)
 
 
 def choose_device(request: dict, read=input, interactive=None) -> str | None:
@@ -143,6 +157,22 @@ def source_kind(location: str) -> str:
     return "pdf"
 
 
+def project_location(location: str, shell_dir: Path, root: Path) -> str:
+    """A path typed in the shell, as the project stores it: relative to the
+    project directory when inside it, absolute otherwise. URLs pass through."""
+    if location.startswith(("http://", "https://")):
+        return location
+
+    def one(part: str) -> str:
+        path = (shell_dir / Path(part).expanduser()).resolve()
+        try:
+            return path.relative_to(root.resolve()).as_posix()
+        except ValueError:
+            return str(path)
+
+    return ",".join(one(p.strip()) for p in location.split(",") if p.strip())
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="hma")
     sub = parser.add_subparsers(dest="command", required=True)
@@ -179,10 +209,21 @@ def main(argv: list[str] | None = None) -> int:
     add.set_defaults(func=cmd_add_source)
 
     args = parser.parse_args(argv)
+    # The registry, index and page images are stored relative to the project
+    # directory, so work from there whatever directory the shell is in.
+    root = project_root()
+    if getattr(args, "source", None):
+        args.source = project_location(args.source, Path.cwd(), root)
+    os.chdir(root)
     try:
         return args.func(args)
     except (ConfigError, RegistryError, FileNotFoundError, ValueError) as err:
         print(f"error: {err}", file=sys.stderr)
+        return 1
+    except Exception as err:
+        if not model_server_error(err):
+            raise
+        print(f"error: {model_error_message(err)}", file=sys.stderr)
         return 1
 
 

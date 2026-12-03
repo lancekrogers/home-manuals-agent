@@ -70,11 +70,43 @@ def test_complete_env_loads():
 def test_ollama_chat_models_disable_thinking():
     from hma.config import chat_kwargs
 
-    assert chat_kwargs("ollama:qwen3.8:27b-mlx") == {
+    assert chat_kwargs("ollama:qwen3.8:27b-mlx", timeout=30) == {
         "reasoning": False,
         "temperature": 0,
+        "client_kwargs": {"timeout": 30},
     }
     assert chat_kwargs("openai:some-model") == {}
+
+
+def test_model_timeout_comes_from_the_environment():
+    from hma.config import DEFAULT_MODEL_TIMEOUT, model_timeout
+
+    assert model_timeout({}) == DEFAULT_MODEL_TIMEOUT
+    assert model_timeout({"HMA_MODEL_TIMEOUT": "45"}) == 45
+    with pytest.raises(ConfigError, match="HMA_MODEL_TIMEOUT"):
+        model_timeout({"HMA_MODEL_TIMEOUT": "soon"})
+
+
+def test_which_model_failures_are_retried_and_reported():
+    import httpx
+    from ollama import ResponseError
+
+    from hma.config import (
+        model_error_message,
+        model_server_error,
+        transient_model_error,
+    )
+
+    crashed = ResponseError("mlx runner exited unexpectedly", 500)
+    not_pulled = ResponseError('model "x" not found, try pulling it first', 404)
+    for err in (ConnectionError("refused"), httpx.ReadTimeout("slow"), crashed):
+        assert transient_model_error(err) and model_server_error(err)
+    assert model_server_error(not_pulled) and not transient_model_error(not_pulled)
+    for err in (ValueError("bad"), KeyError("bug")):
+        assert not model_server_error(err) and not transient_model_error(err)
+    message = model_error_message(not_pulled)
+    assert "not found" in message and "just smoke" in message
+    assert "\n" not in message
 
 
 @pytest.mark.parametrize("tracing", [None, "false", "False", ""])

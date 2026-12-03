@@ -1,4 +1,4 @@
-"""Offline mode (D006) must not send anything to LangSmith.
+"""Offline mode must not send anything to LangSmith.
 
 Regression for 2026-12-01: evaluate(upload_runs=False) still let LangChain post
 the graph's runs to /runs/multipart. The endpoint here is a dead local port, so

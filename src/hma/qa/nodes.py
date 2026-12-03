@@ -130,7 +130,7 @@ def make_answer(answer_llm, device_names: dict[str, str]):
     return answer
 
 
-# --- device resolution (004_02) ---------------------------------------------
+# --- device resolution --------------------------------------------------------
 
 
 def resolver_schema(device_ids: list[str]):
@@ -156,8 +156,10 @@ def make_resolve_device(registry, resolver_llm=None):
     name matched, e.g. "the thing on the kitchen ceiling"."""
 
     def resolve_device(state: QAState) -> dict:
-        if state.get("device_id"):
-            return {}
+        given = state.get("device_id")
+        if given:
+            # an id the registry doesn't know (Studio, API callers) is not in this home
+            return {} if given in registry else {"device_id": None, "candidates": []}
         matches = [d.id for d in registry.match(state["question"])]
         if not matches and resolver_llm is not None:
             listing = "\n".join(f"- {d.id}: {d.name} ({d.type})" for d in registry)
@@ -216,7 +218,7 @@ def make_not_in_home(registry):
     return not_in_home
 
 
-# --- grading, retry and refusal (004_03) ------------------------------------
+# --- grading, retry and refusal -----------------------------------------------
 
 
 class GradeOut(BaseModel):
@@ -251,13 +253,22 @@ def make_grade(grader_llm, device_names: dict[str, str]):
                     "reason": "no manual text for this device",
                 }
             }
-        out: GradeOut = grader_llm.invoke(
+        out: GradeOut | None = grader_llm.invoke(
             GRADE_PROMPT.format(
                 device=device_names.get(state["device_id"], state["device_id"]),
                 question=state["question"],
                 context=format_context(docs),
             )
         )
+        if out is None:
+            # the judge skipped its tool call: count it as a miss, so the run
+            # rewrites and tries again instead of crashing or answering ungraded
+            return {
+                "grade": {
+                    "answers_question": False,
+                    "reason": "the grader returned no verdict",
+                }
+            }
         return {"grade": out.model_dump()}
 
     return grade
@@ -266,6 +277,24 @@ def make_grade(grader_llm, device_names: dict[str, str]):
 def diagram_doc(documents):
     """The highest-ranked retrieved chunk from a page with a diagram, if any."""
     return next((d for d in documents or [] if d.metadata.get("has_diagram")), None)
+
+
+def make_route_after_grade(max_retries: int):
+    """Answer (from text or the diagram), rewrite and search again, or give up."""
+
+    def route_after_grade(state: QAState) -> str:
+        if state["grade"]["answers_question"]:
+            wants_picture = state["grade"].get("needs_diagram")
+            return (
+                "diagram"
+                if wants_picture and diagram_doc(state["documents"])
+                else "answer"
+            )
+        if not state.get("documents") or state.get("retries", 0) >= max_retries:
+            return "refuse"
+        return "rewrite"
+
+    return route_after_grade
 
 
 REWRITE_PROMPT = """Rewrite this question as a short search query for a product manual.
@@ -286,12 +315,11 @@ def make_rewrite(chat_llm):
                 query=state.get("query") or state["question"],
             )
         )
-        tried = [
-            *state.get("queries_tried", []),
-            state.get("query") or state["question"],
-        ]
+        previous = state.get("query") or state["question"]
+        tried = [*state.get("queries_tried", []), previous]
         return {
-            "query": reply.content.strip(),
+            "query": reply.content.strip()
+            or previous,  # an empty rewrite changes nothing
             "retries": state.get("retries", 0) + 1,
             "queries_tried": tried,
         }
@@ -299,14 +327,22 @@ def make_rewrite(chat_llm):
     return rewrite
 
 
-def make_refuse(device_names: dict[str, str]):
+def make_refuse(device_names: dict[str, str], registry=None):
     def refuse(state: QAState) -> dict:
-        device = device_names.get(state["device_id"], state["device_id"])
+        device_id = state["device_id"]
+        device = device_names.get(device_id, device_id)
         searched = [
             *state.get("queries_tried", []),
             state.get("query") or state["question"],
         ]
-        if not state.get("documents"):
+        registered = registry is not None and bool(registry.get(device_id).sources)
+        if not state.get("documents") and registered:
+            # retrieval is filtered to the device, so nothing back means nothing indexed
+            text = (
+                f"The {device} has a manual registered, but it isn't indexed yet. "
+                f"Run: just add-source {device_id}"
+            )
+        elif not state.get("documents"):
             text = f"I don't have a manual for the {device}, so I can't answer that from its documentation."
         else:
             text = (
@@ -318,7 +354,7 @@ def make_refuse(device_names: dict[str, str]):
     return refuse
 
 
-# --- diagram answers (006_02) -------------------------------------------------
+# --- diagram answers ----------------------------------------------------------
 
 DIAGRAM_SYSTEM = """You answer a question about {device} using a manual page image and excerpts.
 Look at the diagram in the image and answer the user's question directly in one to

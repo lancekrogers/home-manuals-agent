@@ -4,7 +4,7 @@ Pages whose text layer is (nearly) empty, such as scanned pages or manuals
 whose text is drawn as outlines like the Govee H60A1, are transcribed from the
 rendered page image by `transcribe`. `vision=True` transcribes every page even
 when a text layer exists, for PDFs whose text layer is incomplete (the Sonos
-Roam 2 quick start keeps its labels but drops its setup steps; D008). Transcriptions are cached next to the
+Roam 2 quick start keeps its labels but drops its setup steps). Transcriptions are cached next to the
 image, per model, so re-ingesting does not call the model again.
 """
 

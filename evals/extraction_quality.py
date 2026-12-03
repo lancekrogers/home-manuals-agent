@@ -1,4 +1,4 @@
-"""Extraction-quality eval (005_01): does each extractor recover the page text?
+"""Extraction-quality eval: does each extractor recover the page text?
 
     uv run python -m evals.extraction_quality        # table over evals/extraction/cases.yaml
 

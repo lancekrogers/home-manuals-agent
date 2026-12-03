@@ -4,6 +4,10 @@ START -> validate --error--> END
                  --pdf----> extract_pdf ---\\
                  --web----> extract_web ----> diagrams -> index -> END
                  --photo--> extract_photo -/
+
+Nodes that call a model (transcription, diagram description, embedding) retry
+when the model server fails. Transcriptions and descriptions are cached per
+page, so a retry resumes where the failed attempt stopped.
 """
 
 from __future__ import annotations
@@ -14,13 +18,17 @@ from pathlib import Path
 from typing import TypedDict
 
 from langgraph.graph import END, START, StateGraph
+from langgraph.types import RetryPolicy
 
+from hma.config import transient_model_error
 from hma.extract.diagrams import describe_diagrams
 from hma.extract.pdf import extract_pdf
 from hma.extract.photo import extract_photos
 from hma.extract.web import extract_web
 from hma.records import PageRecord
 from hma.registry import RegistryError, Source, load_registry
+
+MODEL_RETRY = RetryPolicy(max_attempts=3, retry_on=transient_model_error)
 
 
 class IngestState(TypedDict, total=False):
@@ -109,7 +117,7 @@ def route_after_extract(state: IngestState) -> str:
 
 
 def make_diagrams(describe):
-    """Flag and describe diagrams on page images (006). Web records pass through."""
+    """Flag and describe diagrams on page images. Web records pass through."""
 
     def diagrams(state: IngestState) -> dict:
         if describe is None:
@@ -161,12 +169,17 @@ def build_ingest_graph(
 ):
     snapshot_dir = snapshot_dir or Path(image_dir).parent / "snapshots"
     builder = StateGraph(IngestState)
+    calls_model = {"retry_policy": MODEL_RETRY}
     builder.add_node("validate", make_validate(registry_path))
-    builder.add_node("extract_pdf", make_extract_pdf(image_dir, transcribe))
+    builder.add_node(
+        "extract_pdf", make_extract_pdf(image_dir, transcribe), **calls_model
+    )
     builder.add_node("extract_web", make_extract_web(snapshot_dir, fetcher))
-    builder.add_node("extract_photo", make_extract_photo(image_dir, transcribe))
-    builder.add_node("diagrams", make_diagrams(describe))
-    builder.add_node("index", make_index(index, registry_path))
+    builder.add_node(
+        "extract_photo", make_extract_photo(image_dir, transcribe), **calls_model
+    )
+    builder.add_node("diagrams", make_diagrams(describe), **calls_model)
+    builder.add_node("index", make_index(index, registry_path), **calls_model)
     builder.add_edge(START, "validate")
     extractors = ["extract_pdf", "extract_web", "extract_photo"]
     builder.add_conditional_edges("validate", route, [*extractors, END])

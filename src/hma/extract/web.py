@@ -2,7 +2,7 @@
 
 Each heading section becomes one PageRecord (page_number = section order,
 origin = url#slug). source_id hashes the URL only, so re-adding a page whose
-HTML changed replaces its old chunks (contracts.md, 005 note).
+HTML changed replaces its old chunks.
 """
 
 from __future__ import annotations
