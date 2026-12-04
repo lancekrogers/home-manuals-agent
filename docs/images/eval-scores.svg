@@ -1,8 +1,8 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="680" height="390" viewBox="0 0 680 390" font-family="Helvetica, Arial, sans-serif">
 <rect width="680" height="390" rx="10" fill="#ffffff"/>
 <rect x="0.5" y="0.5" width="679" height="389" rx="10" fill="none" stroke="#d0d7de"/>
-<text x="20" y="30" font-size="15" font-weight="600" fill="#24292f">Evaluator scores — present-008-a5fe464d</text>
-<text x="20" y="50" font-size="12" fill="#57606a">40 rows · local models · 2026-12-01 · latest full run</text>
+<text x="20" y="30" font-size="15" font-weight="600" fill="#24292f">Evaluator scores: present-008-a5fe464d</text>
+<text x="20" y="50" font-size="12" fill="#57606a">40 rows · local models · 2026-12-01 · baseline run</text>
 <text x="213" y="93" font-size="12.5" text-anchor="end" fill="#24292f">must_include</text>
 <rect x="225" y="82" width="360" height="14" rx="7.0" fill="#eaeef2"/>
 <rect x="225" y="82" width="360" height="14" rx="7.0" fill="#2ea44f"/>
